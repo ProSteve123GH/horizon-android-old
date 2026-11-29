@@ -961,6 +961,30 @@ pub(crate) fn mark_first_frame_once() {
 #[cfg(not(target_os = "android"))]
 pub(crate) fn mark_first_frame_once() {}
 
+/// Publishes the marker the game Activity's splash waits for: the first frame
+/// of the GAME, not the loading screen. Building the world renderer takes
+/// seconds on a phone, and hiding the splash on the boot frame leaves a black
+/// window for that whole time. Once this exists the splash can retire.
+#[cfg(target_os = "android")]
+pub(crate) fn mark_game_ready_once() {
+    static MARKED: AtomicBool = AtomicBool::new(false);
+    if MARKED.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let dir = std::env::var_os("HORIZON_NATIVE_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| crate::logging::game_home().join("native"));
+    let marker = dir.join("game-ready");
+    let temp = dir.join("game-ready.tmp");
+    if std::fs::write(&temp, b"1").is_ok() && std::fs::rename(&temp, &marker).is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+}
+
+/// No Activity splash off Android.
+#[cfg(not(target_os = "android"))]
+pub(crate) fn mark_game_ready_once() {}
+
 /// Desktop keeps the same call site without reading Android-only state.
 #[cfg(not(target_os = "android"))]
 pub(crate) fn clear_native_crash_guard_once() {

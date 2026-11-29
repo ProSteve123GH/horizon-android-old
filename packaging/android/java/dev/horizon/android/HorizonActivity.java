@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.os.Handler;
@@ -13,6 +14,11 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.widget.FrameLayout;
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileReader;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * The game's activity. Chooses and loads the game library for this process
@@ -21,10 +27,10 @@ import android.widget.FrameLayout;
  * The in-game document flow is a SAF result callback.
  *
  * <p>A themed splash covers the native surface until the engine writes
- * `files/native/first-frame`, hiding the black gap while the library loads and
- * shaders compile; it draws the launcher's intro (mark, progress bar, starting
- * label) in the launcher's theme colours, and a 30s fallback makes sure it can
- * never stick permanently.
+ * `files/native/game-ready` after the game's first presented frame, hiding the
+ * black gap while the library loads and shaders compile. It draws the
+ * launcher's intro (mark, progress bar, starting label, live startup console)
+ * in its theme colours, with a 30s fallback so it can never stick permanently.
  */
 public final class HorizonActivity extends android.app.NativeActivity {
     private native void nativeDocumentResult(int request, int result, String uri);
@@ -46,13 +52,16 @@ public final class HorizonActivity extends android.app.NativeActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         splash = overlay;
 
-        final java.io.File marker = new java.io.File(new java.io.File(getFilesDir(), "native"), "first-frame");
+        // The boot frame comes seconds before the world renderer is ready; wait
+        // for the game's own first frame so there is no black gap.
+        final java.io.File marker = new java.io.File(new java.io.File(getFilesDir(), "native"), "game-ready");
         handler = new Handler(Looper.getMainLooper());
         poll = new Runnable() {
             @Override public void run() {
                 if (marker.isFile()) {
                     hideSplash();
                 } else {
+                    if (splash != null) splash.invalidate();
                     handler.postDelayed(this, 100);
                 }
             }
@@ -94,7 +103,8 @@ public final class HorizonActivity extends android.app.NativeActivity {
      * The first-frame splash: the launcher's intro as the game starts — the mark, a themed
      * progress bar that keeps moving while the game loads, and the starting label — drawn in the
      * launcher's dark theme colours (its `HorizonDark` colour scheme) through the theme's color
-     * resources, and animated until the engine wrote the first-frame marker.
+     * resources and the live startup console, animated until the game presents
+     * its first frame.
      */
     private static final class SplashView extends View {
         /** The launcher's intro units: its screen is about 450 of them tall in landscape. */
@@ -106,6 +116,9 @@ public final class HorizonActivity extends android.app.NativeActivity {
         private final int accent;
         private final int muted;
         private final int track;
+        private final File logFile;
+        private List<String> logLines = new ArrayList<>();
+        private long logReadAt;
 
         SplashView(Context context) {
             super(context);
@@ -113,6 +126,23 @@ public final class HorizonActivity extends android.app.NativeActivity {
             accent = context.getColor(R.color.horizon_splash_accent);
             muted = context.getColor(R.color.horizon_splash_muted);
             track = context.getColor(R.color.horizon_splash_track);
+            logFile = new File(new File(context.getFilesDir(), "logs"), "latest.log");
+        }
+
+        /** The console lines the engine is writing, at most four times a second. */
+        private void readLogs() {
+            long now = SystemClock.uptimeMillis();
+            if (now - logReadAt < 250) return;
+            logReadAt = now;
+            List<String> lines = new ArrayList<>();
+            try (BufferedReader reader = new BufferedReader(new FileReader(logFile))) {
+                String line;
+                while ((line = reader.readLine()) != null) lines.add(line);
+            } catch (Exception ignored) {
+                // The first frames may start before the log file exists.
+            }
+            if (lines.size() > 24) lines = new ArrayList<>(lines.subList(lines.size() - 24, lines.size()));
+            logLines = lines;
         }
 
         private static int alpha(int color, float a) {
@@ -174,7 +204,27 @@ public final class HorizonActivity extends android.app.NativeActivity {
 
             text(canvas, getContext().getString(R.string.splash_starting), cx * u,
                     (by + 12f) * u, 11f * u, alpha(muted, 0.88f));
-            // The bar moves until the engine wrote its first frame; the next draw follows it.
+
+            // The boot console, in the launcher's Material onSurfaceVariant
+            // colour: the same startup lines Starling shows below its mark.
+            readLogs();
+            paint.setTypeface(Typeface.MONOSPACE);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setTextAlign(Paint.Align.LEFT);
+            paint.setTextSize(10f * u);
+            paint.setColor(muted);
+            float lineH = 14f * u;
+            float baseline = (by - 18f) * u;
+            for (int i = logLines.size() - 1; i >= 0 && baseline > lineH; i--) {
+                String line = logLines.get(i);
+                int chars = paint.breakText(line, true, width - 32f * u, null);
+                if (chars > 0) {
+                    canvas.drawText(line, 0, chars, 16f * u, baseline, paint);
+                    baseline -= lineH;
+                }
+            }
+            paint.setTypeface(Typeface.DEFAULT);
+            // The bar and the console keep updating until the game's first frame.
             postInvalidateOnAnimation();
         }
     }
