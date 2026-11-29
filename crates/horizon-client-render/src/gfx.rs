@@ -126,8 +126,20 @@ fn outline_vertices_into(edges: &[[f64; 6]], camera: glam::DVec3, out: &mut Vec<
 /// Software adapters spend more time running the culling pass than drawing
 /// the sections it removes. Keep the pass available for explicit A/B checks,
 /// while leaving hardware adapters on the existing default.
-fn occlusion_culling_requested(info: &wgpu::AdapterInfo, env: Option<&str>) -> bool {
-    env != Some("0") && (env.is_some() || info.device_type != wgpu::DeviceType::Cpu)
+///
+/// On Android the default is off until the player opts in (`HORIZON_GPU_CULL`,
+/// `all` or `shader`): the Mali GPUs' forced early depth test fails
+/// intermittently, so the phase 2 sections it hid can stay with zero instances
+/// and never draw while the camera sweeps down (the terrain flicker); shader
+/// packs that disable culling bypass the path, which is why they did not
+/// flicker. Explicit env values keep the A/B checks working.
+fn occlusion_culling_requested(info: &wgpu::AdapterInfo, env: Option<&str>, android: bool) -> bool {
+    // Desktop: on for hardware adapters, off for software, unless asked off.
+    if !android {
+        return env != Some("0") && (env.is_some() || info.device_type != wgpu::DeviceType::Cpu);
+    }
+    // Android: off unless the player explicitly asked for culling.
+    env.is_some() && env != Some("0")
 }
 
 /// `DrawableGizmoPrimitives.getGroup`: a line whose ARGB alpha is 255 joins the
@@ -5073,12 +5085,22 @@ impl Renderer {
         });
         // HORIZON_GPU_CULL=0 turns occlusion culling off, `all` culls every
         // frame however few its draws and little it hides, `shader` tests in
-        // the shader as on Metal (A/B checks).
+        // the shader as on Metal (A/B checks). No env keeps the default: on,
+        // off on Android until the player opts in, where the Mali GPUs'
+        // forced early depth test fails intermittently and the phase 2 sections
+        // it hid stay with zero instances, never drawing while the camera
+        // sweeps down (the terrain flicker); shader packs that disable culling
+        // bypass the path, which is why they did not flicker.
         let cull_env = std::env::var("HORIZON_GPU_CULL");
         let adapter_info = adapter.get_info();
+        let culling_on = occlusion_culling_requested(
+            &adapter_info,
+            cull_env.as_deref().ok(),
+            cfg!(target_os = "android"),
+        );
         let cull = cull::Cull::supported(&adapter, &device)
             .filter(|_| !crate::android_runtime::compatibility())
-            .filter(|_| occlusion_culling_requested(&adapter_info, cull_env.as_deref().ok()))
+            .filter(|_| culling_on)
             .map(|depth_test| match cull_env.as_deref() {
                 Ok("shader") => cull::DepthTest::InShader,
                 _ => depth_test,
@@ -5165,7 +5187,10 @@ impl Renderer {
             solid_opaque,
             solid_cutout,
             opaque_terrain,
-            opaque_terrain_on: true,
+            // Android keeps the two-pass opaque terrain split off until the
+            // player opts in (`set_opaque_terrain`, the developer A/B): with no
+            // occlusion culling the split must not take over the plain path.
+            opaque_terrain_on: !cfg!(target_os = "android"),
             static_cutout,
             static_cutout_on: true,
             settled_terrain,
@@ -13393,10 +13418,28 @@ mod tests {
     fn software_occlusion_culling_is_opt_in() {
         let cpu = adapter(wgpu::DeviceType::Cpu);
         let discrete = adapter(wgpu::DeviceType::DiscreteGpu);
-        assert!(!super::occlusion_culling_requested(&cpu, None));
-        assert!(super::occlusion_culling_requested(&discrete, None));
-        assert!(super::occlusion_culling_requested(&cpu, Some("all")));
-        assert!(!super::occlusion_culling_requested(&discrete, Some("0")));
+        assert!(!super::occlusion_culling_requested(&cpu, None, false));
+        assert!(super::occlusion_culling_requested(&discrete, None, false));
+        assert!(super::occlusion_culling_requested(&cpu, Some("all"), false));
+        assert!(!super::occlusion_culling_requested(&discrete, Some("0"), false));
+    }
+
+    /// Android keeps occlusion culling off until the player opts in, while
+    /// desktop keeps the default on: the Mali GPUs' forced early depth test
+    /// intermittently fails, and the phase 2 sections it hid stay with zero
+    /// instances, never drawing while the camera sweeps down.
+    #[test]
+    fn android_occlusion_culling_defaults_off_without_an_env() {
+        let android = adapter(wgpu::DeviceType::DiscreteGpu);
+        let desktop = adapter(wgpu::DeviceType::DiscreteGpu);
+        // No env: desktop culls by default, Android does not.
+        assert!(super::occlusion_culling_requested(&desktop, None, false));
+        assert!(!super::occlusion_culling_requested(&android, None, true));
+        // Explicit env values opt back in on Android, off everywhere on `0`.
+        assert!(super::occlusion_culling_requested(&android, Some("all"), true));
+        assert!(super::occlusion_culling_requested(&android, Some("shader"), true));
+        assert!(!super::occlusion_culling_requested(&android, Some("0"), true));
+        assert!(!super::occlusion_culling_requested(&desktop, Some("0"), false));
     }
 
     /// Translucent Batching is offered with indirect multi-draws that aren't OpenGL's, flat
