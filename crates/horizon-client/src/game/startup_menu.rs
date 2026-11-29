@@ -1752,6 +1752,13 @@ impl Loading {
 
     pub(super) fn draw_menu(&mut self, batch: &mut HudBatch) {
         let logs = horizon_client::logging::recent_lines();
+        #[cfg(target_os = "android")]
+        if self.gui_pending {
+            // The bundle arrived before the boot screen could present: keep
+            // the wordmark and console lines up until the first frame is seen.
+            horizon_client::ui_theme::draw_boot(&self.boot, batch, &logs);
+            return;
+        }
         let Some(gui) = &self.gui else {
             // The pack's screens do not exist yet: the boot screen holds the
             // window, the wordmark and the console's lines while they load.
@@ -1977,6 +1984,10 @@ mod tests {
             shown: false,
             ui_at: None,
             title_drawn: false,
+            #[cfg(target_os = "android")]
+            boot_at: None,
+            #[cfg(target_os = "android")]
+            gui_pending: false,
             menu: StartupMenu::default(),
             error: None,
         }

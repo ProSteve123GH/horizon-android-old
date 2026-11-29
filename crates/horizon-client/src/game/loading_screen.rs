@@ -71,12 +71,25 @@ pub(super) struct Loading {
     /// (`ready_for_handoff`).
     pub(super) ui_at: Option<Instant>,
     pub(super) title_drawn: bool,
+    /// The first boot frame's presentation time. On Android the GUI atlas may
+    /// arrive before the window exists; the boot screen must present first so
+    /// its wordmark and console lines are actually seen.
+    #[cfg(target_os = "android")]
+    pub(super) boot_at: Option<Instant>,
+    /// The menu bundle arrived while the boot screen was still showing: adopt
+    /// it after that first frame instead of skipping the boot screen entirely.
+    #[cfg(target_os = "android")]
+    pub(super) gui_pending: bool,
     pub(super) menu: startup_menu::StartupMenu,
     pub(super) error: Option<Box<dyn std::error::Error>>,
 }
 /// How long the handoff waits for the first title frame before building the
 /// world renderer anyway (a hidden window may never be asked to redraw).
 pub(super) const TITLE_FRAME_WAIT: Duration = Duration::from_secs(1);
+/// On Android, keep the boot screen's console lines up briefly after its first
+/// presented frame before switching to the menu artwork.
+#[cfg(target_os = "android")]
+const BOOT_LOG_SHOW: Duration = Duration::from_millis(700);
 impl Loading {
     /// The world renderer is built on the main thread, so building it before
     /// the title is on the screen holds the title back by that build. Wait for
@@ -85,7 +98,7 @@ impl Loading {
         // A suspended Android surface cannot present a title frame, and the
         // renderer handed to the game would be built on a dead surface too.
         #[cfg(target_os = "android")]
-        if self.surface_lost {
+        if self.surface_lost || self.gui_pending {
             return false;
         }
         self.title_drawn
@@ -195,10 +208,14 @@ impl Loading {
             });
         let offscreen = self.options.as_ref().is_some_and(|o| o.offscreen);
         let boot_step = startup::step("renderer.boot");
-        // `set_ui` can arrive before the window exists (notably on Android,
-        // where the loader finishes while the Activity is suspended). Drawing
-        // its GUI-atlas UVs through a boot-atlas renderer is fully black, so
-        // use the real atlas and panorama whenever they are already here.
+        // On Android the menu bundle can arrive before the window exists. Do
+        // not jump straight to its atlas: the boot screen's wordmark and
+        // console lines would never be presented. Build with the boot atlas
+        // first and adopt the GUI artwork after that frame is presented.
+        // Elsewhere the bundle may be used at once as before.
+        #[cfg(target_os = "android")]
+        let (atlas, panorama, title_artwork) = (Some(&self.boot), None, false);
+        #[cfg(not(target_os = "android"))]
         let (atlas, panorama, title_artwork) = match &self.gui {
             Some(gui) => (Some(&gui.atlas), Some(&gui.panorama), true),
             None => (Some(&self.boot), None, false),
@@ -278,14 +295,30 @@ impl Loading {
         self.title_drawn = false;
         horizon_client::ui_theme::reset_atlas();
         self.apply_menu_settings();
+        #[cfg(target_os = "android")]
+        {
+            // A boot frame may still owe a presentation: adopt the artwork
+            // from draw() once it has been shown, rather than skipping it.
+            self.gui_pending = self.boot_at.is_none();
+        }
+        self.apply_gui_artwork();
+    }
+    /// Rebuild the loading screen with the real atlas and title panorama.
+    fn apply_gui_artwork(&mut self) {
         let Some(window) = self.window.clone() else {
             return;
         };
+        #[cfg(target_os = "android")]
+        if self.gui_pending {
+            return;
+        }
         let offscreen = self.options.as_ref().is_some_and(|o| o.offscreen);
         if let Some(renderer) = &mut self.renderer {
             renderer.release_surface();
         }
-        let bundle = self.gui.as_ref().expect("the menu bundle was just set");
+        let Some(bundle) = self.gui.as_ref() else {
+            return;
+        };
         let _step = startup::step("renderer.title_artwork");
         match loading_renderer(
             window,
@@ -298,11 +331,11 @@ impl Loading {
             Ok(r) => {
                 horizon_client::hud::GUI_SCALE.store(self.settings.gui_scale, Ordering::Relaxed);
                 self.renderer = Some(r);
+                // The title frame's wait starts once its renderer is built.
+                self.ui_at = Some(Instant::now());
             }
             Err(e) => self.error = Some(e),
         }
-        // The title frame's wait starts once its renderer is built.
-        self.ui_at = Some(Instant::now());
     }
     pub(super) fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         // The loop may run once more after exit(): keep the first error, the
@@ -324,6 +357,15 @@ impl Loading {
         self.poll_menu_realms(event_loop);
         #[cfg(target_os = "android")]
         self.reconcile_android_display();
+        #[cfg(target_os = "android")]
+        if self.gui_pending
+            && self
+                .boot_at
+                .is_some_and(|at| at.elapsed() >= BOOT_LOG_SHOW)
+        {
+            self.gui_pending = false;
+            self.apply_gui_artwork();
+        }
         if let Some(w) = &self.window {
             if self.options.as_ref().is_some_and(|o| o.offscreen) {
                 self.draw();
@@ -363,7 +405,15 @@ impl Loading {
                     if !self.options.as_ref().is_some_and(|o| o.offscreen) {
                         super::window_handler::mark_first_frame_once();
                     }
-                    if self.gui.is_some() && self.menu.pending.is_none() {
+                    #[cfg(target_os = "android")]
+                    if self.boot_at.is_none() {
+                        self.boot_at = Some(Instant::now());
+                    }
+                    #[cfg(not(target_os = "android"))]
+                    let gui_active = self.gui.is_some();
+                    #[cfg(target_os = "android")]
+                    let gui_active = self.gui.is_some() && !self.gui_pending;
+                    if gui_active && self.menu.pending.is_none() {
                         self.title_drawn = true;
                         self.menu.perf.title_shown();
                     }

@@ -692,10 +692,10 @@ impl<'a> Ui<'a> {
 
 // ---- the boot screen ----
 
-/// The boot screen's palette on the pure black: a white wordmark and dimmed
-/// console lines (the theme's ink is for light pages).
-const BOOT_TEXT: u32 = color::hex(0xFFFFFF, 255);
-const BOOT_LOG: u32 = color::hex(0x9BA1A6, 255);
+/// The boot screen's palette on pure black: the launcher's Material dark
+/// `onSurface` wordmark and `onSurfaceVariant` console lines.
+const BOOT_TEXT: u32 = color::hex(0xF5F2FC, 255);
+const BOOT_LOG: u32 = color::hex(0xCAC4D0, 255);
 
 /// The boot screen while the menu is not ready yet: the wordmark centred on
 /// pure black and the console's last lines at the bottom right, as the

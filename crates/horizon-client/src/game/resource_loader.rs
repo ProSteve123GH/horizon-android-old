@@ -298,6 +298,10 @@ pub(super) fn loading_app(
         shown: false,
         ui_at: None,
         title_drawn: false,
+        #[cfg(target_os = "android")]
+        boot_at: None,
+        #[cfg(target_os = "android")]
+        gui_pending: false,
         menu,
         error: None,
     };
