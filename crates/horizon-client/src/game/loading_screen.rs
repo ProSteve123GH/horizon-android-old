@@ -357,9 +357,16 @@ impl Loading {
         );
         if let Some(renderer) = &mut self.renderer {
             match renderer.render(&frame) {
-                Ok(true) if self.gui.is_some() && self.menu.pending.is_none() => {
-                    self.title_drawn = true;
-                    self.menu.perf.title_shown()
+                Ok(true) => {
+                    // A real loading frame was presented: the Activity's splash can retire. An
+                    // offscreen frame draws into a texture, not the window.
+                    if !self.options.as_ref().is_some_and(|o| o.offscreen) {
+                        super::window_handler::mark_first_frame_once();
+                    }
+                    if self.gui.is_some() && self.menu.pending.is_none() {
+                        self.title_drawn = true;
+                        self.menu.perf.title_shown();
+                    }
                 }
                 Ok(_) => {}
                 Err(e) => log::warn!("Horizon: loading screen frame failed: {e}"),

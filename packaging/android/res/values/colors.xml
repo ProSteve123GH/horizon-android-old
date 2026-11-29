@@ -1,4 +1,11 @@
 <resources>
     <!-- Horizon's brand dark; shown by the Activity themes before the UI is ready. -->
     <color name="horizon_background">#141218</color>
+
+    <!-- The first-frame splash's colours, from the launcher's dark theme (Theme.kt's HorizonDark):
+         the accent the progress bar fills with, the starting label's muted text, and the bar's
+         track. The background is Horizon's own `horizon_background`. -->
+    <color name="horizon_splash_accent">#FFCFBCFF</color>
+    <color name="horizon_splash_muted">#FFCAC4D0</color>
+    <color name="horizon_splash_track">#FF49454F</color>
 </resources>

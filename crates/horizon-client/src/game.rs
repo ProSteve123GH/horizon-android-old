@@ -11472,6 +11472,8 @@ impl Game<'_> {
                         let cpu = now.elapsed().saturating_sub(r.last_wait);
                         horizon_threads::work::tick_end(cpu.as_nanos() as u64);
                         if rendered {
+                            #[cfg(target_os = "android")]
+                            crate::game::window_handler::mark_first_frame_once();
                             let ms = |d: Duration| d.as_secs_f32() * 1000.0;
                             perf_times = Some((ms(cpu), r.gpu_times.last().copied()));
                             self.frame_graph.record(

@@ -930,6 +930,37 @@ pub(crate) fn clear_native_crash_guard_once() {
     }
 }
 
+/// Publishes the universal first-frame marker (`<private home>/native/first-frame`) once per
+/// run, when a real frame was presented: the Activity's splash retires on it, and its 30s
+/// fallback covers a start that never draws. Unlike the crash guard above it does not wait on
+/// the mod trampoline's `pending_crash`, so a normal start hides its splash as soon as the engine
+/// drew a frame. Safe to call from every presented frame: it runs once.
+#[cfg(target_os = "android")]
+pub(crate) fn mark_first_frame_once() {
+    static MARKED: AtomicBool = AtomicBool::new(false);
+    if MARKED.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    // The app-private home the Activity's splash polls (`getFilesDir()`): the trampoline's
+    // native folder in it, else the game home (`--home`) that folder names.
+    let dir = std::env::var_os("HORIZON_NATIVE_DIR")
+        .map(|dir| std::path::PathBuf::from(dir))
+        .unwrap_or_else(|| crate::logging::game_home().join("native"));
+    let marker = dir.join("first-frame");
+    // Temp + rename means the launcher never polls a half-written marker.
+    let temp = dir.join("first-frame.tmp");
+    if std::fs::write(&temp, b"1").is_err() {
+        return;
+    }
+    if std::fs::rename(&temp, &marker).is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+}
+
+/// Desktop and friends: no Activity splash watches the marker, so there is nothing to mark.
+#[cfg(not(target_os = "android"))]
+pub(crate) fn mark_first_frame_once() {}
+
 /// Desktop keeps the same call site without reading Android-only state.
 #[cfg(not(target_os = "android"))]
 pub(crate) fn clear_native_crash_guard_once() {
