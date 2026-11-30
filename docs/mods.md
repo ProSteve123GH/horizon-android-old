@@ -612,6 +612,14 @@ game, so it works from any hook, and makes the folder when missing. A mod that l
 when edited (`native_config_loading`, `native_config_reloading`, as NeoForge's `ModConfigEvent`), and a world can
 keep its own server config in `serverconfig/` ([native-mods.md](native-mods.md)). Settings kept with `native_set_setting` stay where they were, in `horizon-mods/.horizon-mod-data/<id>/`.
 
+### Built into the game
+
+The fixed Android mod bundle (`crates/horizon-client/src/game/android_bundled/`) ships a few native mods in the
+game itself, off until the player turns them on in Options > Mods: Zoom, Minimap, Recipes, SmartF3 and Baritone.
+Baritone is the pathfinding bot: it reuses the agent pathfinder and steers the player the agent keys steer with,
+and `/baritone goto X Y Z [--near R] [--sprint] [--timeout S]`, `/baritone stop`, `/baritone status`,
+`/baritone on` and `/baritone off` drive it. The Mods page stays the master switch; `off` only pauses the bot.
+
 ## Publish your mod
 
 Horizon's registry lists mods, modpacks (`.hpack`) and resource packs made for Horizon. **A project is reviewed

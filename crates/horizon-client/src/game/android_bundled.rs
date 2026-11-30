@@ -104,6 +104,30 @@ mod smartf3_settings;
 #[path = "android_bundled/smartf3/smartf3_click.rs"]
 mod smartf3_click;
 
+#[cfg(target_os = "android")]
+#[path = "android_bundled/baritone/runtime.rs"]
+pub(super) mod baritone;
+
+#[cfg(target_os = "android")]
+#[path = "android_bundled/baritone/baritone_frame.rs"]
+mod baritone_frame;
+
+#[cfg(target_os = "android")]
+#[path = "android_bundled/baritone/baritone_list.rs"]
+mod baritone_list;
+
+#[cfg(target_os = "android")]
+#[path = "android_bundled/baritone/baritone_settings.rs"]
+mod baritone_settings;
+
+#[cfg(target_os = "android")]
+#[path = "android_bundled/baritone/baritone_click.rs"]
+mod baritone_click;
+
+#[cfg(target_os = "android")]
+#[path = "android_bundled/baritone/baritone_command.rs"]
+mod baritone_command;
+
 pub(super) fn native_key(game: &mut Game<'_>, key: &str, pressed: bool) {
     let _ = (&game, &key, &pressed);
     super::voicechat::key(game, key, pressed);
@@ -138,6 +162,7 @@ pub(super) fn native_mods(game: &mut Game<'_>, mods: &mut Vec<NativeMod>) {
         minimap_list::run(&mut *mods);
         recipes_list::run(&mut *mods);
         smartf3_list::run(&mut *mods);
+        baritone_list::run(&mut *mods);
     }
 }
 
@@ -150,6 +175,7 @@ pub(super) fn native_settings(game: &mut Game<'_>, mod_id: &str, buttons: &mut V
         minimap_settings::run(&mut *game, mod_id, &mut *buttons);
         recipes_settings::run(&mut *game, mod_id, &mut *buttons);
         smartf3_settings::run(&mut *game, mod_id, &mut *buttons);
+        baritone_settings::run(&mut *game, mod_id, &mut *buttons);
     }
 }
 
@@ -162,6 +188,7 @@ pub(super) fn native_settings_click(game: &mut Game<'_>, mod_id: &str, button: u
         minimap_click::run(&mut *game, mod_id, button);
         recipes_click::run(&mut *game, mod_id, button);
         smartf3_click::run(&mut *game, mod_id, button);
+        baritone_click::run(&mut *game, mod_id, button);
     }
 }
 
@@ -179,6 +206,7 @@ pub(super) fn native_frame(game: &mut Game<'_>, elapsed: Duration) {
     #[cfg(target_os = "android")]
     {
         recipes_frame::run(&mut *game);
+        baritone_frame::run(&mut *game, elapsed);
     }
 }
 
@@ -195,6 +223,7 @@ pub(super) fn native_command(game: &mut Game<'_>, command: &str, ran: &mut bool)
     #[cfg(target_os = "android")]
     {
         smartf3_command::run(&mut *game, command, &mut *ran);
+        baritone_command::run(&mut *game, command, &mut *ran);
     }
 }
 

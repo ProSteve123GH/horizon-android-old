@@ -9,6 +9,10 @@ Helper files are renamed and expose `run` for static calls. Original
 `horizon-mixin.toml` files are retained for reference, not used for building:
 this directory is not a directly installable `.hnmod` bundle.
 
+Baritone joins the fixed bundle too: its runtime keeps the bot's state and the
+per-frame steering that follows the agent pathfinder, its `/baritone` commands
+and its Options > Mods row ride the same hook points as the others.
+
 Android changes reset profile-scoped state on launcher transitions, retain the
 Android debug text scale and preserve the code-of-conduct screen. Update the
 portable runtime tests and Android checks when changing these adapters.

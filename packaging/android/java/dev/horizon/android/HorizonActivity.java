@@ -53,12 +53,16 @@ public final class HorizonActivity extends android.app.NativeActivity {
         splash = overlay;
 
         // The boot frame comes seconds before the world renderer is ready; wait
-        // for the game's own first frame so there is no black gap.
+        // for the game's own first frame so there is no black gap. A stale marker
+        // from a previous process must not hide this run's splash immediately.
         final java.io.File marker = new java.io.File(new java.io.File(getFilesDir(), "native"), "game-ready");
+        //noinspection ResultOfMethodCallIgnored
+        marker.delete();
         handler = new Handler(Looper.getMainLooper());
         poll = new Runnable() {
             @Override public void run() {
                 if (marker.isFile()) {
+                    android.util.Log.i("HorizonSplash", "game-ready marker seen; hiding splash");
                     hideSplash();
                 } else {
                     if (splash != null) splash.invalidate();
@@ -68,7 +72,22 @@ public final class HorizonActivity extends android.app.NativeActivity {
         };
         handler.postDelayed(poll, 100);
         handler.postDelayed(new Runnable() {
-            @Override public void run() { hideSplash(); }
+            private int elapsedMs = 30000;
+            @Override public void run() {
+                if (marker.isFile()) {
+                    hideSplash();
+                } else if (splash != null && elapsedMs < 120000) {
+                    // The game can take longer than 30s on slow devices; keep the
+                    // splash rather than exposing a black surface, but never stick
+                    // forever.
+                    android.util.Log.w("HorizonSplash", "game-ready not seen after " + (elapsedMs / 1000) + "s; keeping splash");
+                    elapsedMs += 30000;
+                    handler.postDelayed(this, 30000);
+                } else if (splash != null) {
+                    android.util.Log.e("HorizonSplash", "game-ready not seen after 120s; hiding splash to avoid stuck overlay");
+                    hideSplash();
+                }
+            }
         }, 30000);
     }
 

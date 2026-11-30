@@ -974,10 +974,23 @@ pub(crate) fn mark_game_ready_once() {
     let dir = std::env::var_os("HORIZON_NATIVE_DIR")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| crate::logging::game_home().join("native"));
+    if let Err(error) = std::fs::create_dir_all(&dir) {
+        log::warn!("Cannot create game-ready marker dir {}: {error}", dir.display());
+        return;
+    }
     let marker = dir.join("game-ready");
     let temp = dir.join("game-ready.tmp");
-    if std::fs::write(&temp, b"1").is_ok() && std::fs::rename(&temp, &marker).is_err() {
-        let _ = std::fs::remove_file(&temp);
+    match std::fs::write(&temp, b"1") {
+        Ok(()) => match std::fs::rename(&temp, &marker) {
+            Ok(()) => log::info!("Published game-ready marker at {}", marker.display()),
+            Err(error) => {
+                let _ = std::fs::remove_file(&temp);
+                log::warn!("Cannot publish game-ready marker {}: {error}", marker.display());
+            }
+        },
+        Err(error) => {
+            log::warn!("Cannot write game-ready temp marker {}: {error}", temp.display());
+        }
     }
 }
 

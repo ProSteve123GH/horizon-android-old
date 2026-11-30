@@ -4,7 +4,7 @@
 //! take time run as a task advanced every frame and reply when they finish or
 //! time out, so `horizon-ctl break 10 64 3` returns what the block dropped.
 #[path = "agent_navigation.rs"]
-mod navigation;
+pub(in crate::game) mod navigation;
 
 use super::event_loop::EventLoopCtl;
 use super::{Game, Screen};
@@ -900,7 +900,7 @@ impl Game<'_> {
         })
     }
 
-    fn find_path(
+    pub(in crate::game) fn find_path(
         &self,
         from: Node,
         goal: [f64; 3],
@@ -1997,7 +1997,7 @@ impl Game<'_> {
         }
     }
 
-    fn position(&self) -> [f64; 3] {
+    pub(in crate::game) fn position(&self) -> [f64; 3] {
         self.player
             .as_ref()
             .map_or([0.0; 3], |p| [p.position.x, p.position.y, p.position.z])

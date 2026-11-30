@@ -26,5 +26,12 @@
     "repository": "https://github.com/d3grando/smartf3",
     "license": "MIT",
     "changes": "Static Android adapters; helper visibility/names adapted; reset profile state. SmartF3 preserves the Android F3 scale and code-of-conduct screen."
+  },
+  {
+    "id": "baritone",
+    "commit": "3304b55ef53f1d3d0c0c0118a47ef5c79093d11d",
+    "repository": "https://github.com/horizon-rust/horizon",
+    "license": "MIT",
+    "changes": "Independent implementation inspired by Baritone's pathfinding concepts; no Baritone source copied. Reuses the agent pathfinder and the game's own movement keys."
   }
 ]

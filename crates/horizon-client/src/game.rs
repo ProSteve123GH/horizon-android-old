@@ -305,7 +305,7 @@ mod native_hooks;
 pub(crate) mod voicechat;
 #[cfg(target_os = "android")]
 use android_bundled::{
-    official_minimap, official_recipes, official_recipes_glue, official_zoom, smartf3,
+    baritone, official_minimap, official_recipes, official_recipes_glue, official_zoom, smartf3,
 };
 mod native_host_bridge;
 mod native_inventories;
@@ -11475,7 +11475,13 @@ impl Game<'_> {
                             #[cfg(target_os = "android")]
                             {
                                 crate::game::window_handler::mark_first_frame_once();
-                                crate::game::window_handler::mark_game_ready_once();
+                                // Hide the Activity splash once the game is presenting the
+                                // playing screen. The world renderer build happens before
+                                // this; showing the playing screen (even while terrain
+                                // streams in) is better than a black gap or a stuck splash.
+                                if self.screen == Screen::Playing {
+                                    crate::game::window_handler::mark_game_ready_once();
+                                }
                             }
                             let ms = |d: Duration| d.as_secs_f32() * 1000.0;
                             perf_times = Some((ms(cpu), r.gpu_times.last().copied()));
