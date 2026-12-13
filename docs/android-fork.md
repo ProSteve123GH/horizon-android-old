@@ -10,7 +10,7 @@ upstream repository and does not publish GitHub Releases automatically.
 
 | Area | Change |
 | --- | --- |
-| Launcher | Merged [upstream PR #56](https://github.com/Vasysik/horizon-android/pull/56), the Jetpack Compose launcher and its JNI bridge. The classic Rust launcher pages were removed; the `:game` process starts the world directly. |
+| Launcher | Merged [upstream PR #56](https://github.com/Vasysik/horizon-android/pull/56), the Jetpack Compose launcher and its JNI bridge. The classic Rust launcher has been removed from this fork; the shared logic modules the Android cdylib and CI harnesses still use live in `packaging/android/test-support/launcher-logic/`, and the Compose launcher is the only launcher. The `:game` process starts the world directly. |
 | Minecraft reuse | Import an existing Minecraft 26.3 folder or ZIP through Android's Storage Access Framework, verify it against the engine pins and download only missing files. |
 | Game files location | The player-facing files (worlds, mods, packs, shader packs, options, servers, screenshots, instances and shareable reports) live under `Instances/Default` or `Instances/<name>` with stable `pN` markers, plus `Controls/<pN>/android-touch-layouts.json` for launcher snapshots. They are stored in `Horizon-Android` on shared storage (Settings → Storage → Game files location, recommended internal storage) or in app storage; the user picks in a two-option chooser and grants the storage access Android shows. A one-time prompt offers the move on first launch. Everything private stays app-private. |
 | Repair | A **Repair missing files** action on the installed state verifies the prepared resources and redownloads missing or damaged Minecraft files. |
@@ -36,11 +36,14 @@ updated PR branch, resolve the Android files again and record the result.
 The Compose launcher covers Play, install/import progress, Skins, settings,
 profiles, saved accounts and Ely.by sign-in, content and diagnostics. The
 skin/cape gallery and account controls use the same shared Rust wardrobe and
-account APIs that the classic Rust launcher used. The classic Rust launcher was
-removed: the game process no longer carries launcher pages, and starting it
-without a play request finishes the activity back to the Compose launcher.
-The game itself always runs as a client of the server thread or a remote server;
-the Compose launcher does not change that architecture.
+account APIs that the classic Rust launcher used. The classic Rust launcher has
+been removed from this fork: the game process no longer carries launcher pages,
+and starting it without a play request finishes the activity back to the
+Compose launcher. The shared logic modules the Android cdylib and the Android CI
+harnesses still use now live in `packaging/android/test-support/launcher-logic/`;
+the Compose launcher is the only launcher. The game itself always runs as a
+client of the server thread or a remote server; the Compose launcher does not
+change that architecture.
 
 ## Package and signing identity
 

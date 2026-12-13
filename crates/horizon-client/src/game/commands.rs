@@ -12,6 +12,7 @@ pub(super) mod extra;
 mod item_count;
 pub(in crate::game) mod items;
 mod misc;
+mod navigation;
 mod place;
 mod players;
 mod position_args;
@@ -26,9 +27,10 @@ mod text_commands;
 mod world_cmds;
 
 use super::{Dim, Game, Screen, chat::PLAYER_NAME};
+pub(super) use horizon_client::command::CommandError;
 use horizon_client::{
     command::{
-        Arg, CommandError, Context, Reader,
+        Arg, Context, Reader,
         args::{BlockInput, Coordinates, GameMode, ItemInput, Selector, Sort},
         vanilla::{self, DIFFICULTIES},
     },
@@ -1173,6 +1175,14 @@ impl Game<'_> {
             "spreadplayers" => self.cmd_spreadplayers(ctx),
             id if id.starts_with("forceload.") => self.cmd_forceload(id, ctx),
             id if id.starts_with("pregen.") => self.cmd_pregen(id, ctx),
+            id if id == "goto"
+                || id.starts_with("goto.")
+                || id.starts_with("goal.")
+                || id.starts_with("path.")
+                || id.starts_with("navigation.") =>
+            {
+                self.cmd_navigation(id, ctx)
+            }
             "fillbiome" => self.cmd_fillbiome(ctx),
             id if id.starts_with("worldborder.") => self.cmd_worldborder(id, ctx),
             id if id.starts_with("loot.") => self.cmd_loot(id, ctx),

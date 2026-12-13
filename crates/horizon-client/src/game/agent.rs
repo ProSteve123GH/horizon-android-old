@@ -4,7 +4,7 @@
 //! take time run as a task advanced every frame and reply when they finish or
 //! time out, so `horizon-ctl break 10 64 3` returns what the block dropped.
 #[path = "agent_navigation.rs"]
-mod navigation;
+pub(super) mod navigation;
 
 use super::event_loop::EventLoopCtl;
 use super::{Game, Screen};

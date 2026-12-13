@@ -148,7 +148,7 @@ impl Game<'_> {
                     .translate_all(*physical)
                     .contains(&Ok(key))
             }),
-            Source::Agent => false,
+            Source::Agent | Source::Navigator => false,
         }
     }
     /// Apply a physical key to every mapping bound to it.
@@ -377,6 +377,8 @@ impl Game<'_> {
         };
         match source {
             Source::Keyboard | Source::Agent => self.input_holds(mapping),
+            // The navigator presses movement keys, never a mouse mapping.
+            Source::Navigator => false,
             Source::Pad => {
                 let keys = &self.settings.keys;
                 self.physical_buttons

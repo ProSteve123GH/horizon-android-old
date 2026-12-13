@@ -248,9 +248,9 @@ class Labels(unittest.TestCase):
 
 class Sync(unittest.TestCase):
     def test_family_of_a_change(self):
-        self.assertEqual(roadmap.family(["launcher/src/main.rs"]), "launcher")
+        self.assertEqual(roadmap.family(["packaging/android/test-support/launcher-logic/src/main.rs"]), "game")
         self.assertEqual(roadmap.family(["website/src/main.js"]), "website")
-        self.assertEqual(roadmap.family(["launcher/src/main.rs", "crates/x/src/lib.rs"]), "game")
+        self.assertEqual(roadmap.family(["packaging/android/test-support/launcher-logic/src/main.rs", "crates/x/src/lib.rs"]), "game")
 
     def test_merged_and_released_items_move_to_the_top_of_shipped(self):
         data = tomllib.loads(SAMPLE)

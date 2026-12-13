@@ -20,8 +20,10 @@
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.files" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
         </provider>
-        <!-- The Compose launcher. The game runs in its own process, which exits when the game closes. -->
-        <activity android:name="dev.horizon.android.launcher.LauncherActivity" android:exported="false" android:theme="@style/HorizonLauncherTheme" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|density" android:windowSoftInputMode="adjustResize" />
+        <!-- The Compose launcher. The game runs in its own process, which exits when the game closes.
+             Predictive back (the dispatcher callback) is opted into here only: the game's
+             HorizonActivity keeps the legacy KEYCODE_BACK path its input handling expects. -->
+        <activity android:name="dev.horizon.android.launcher.LauncherActivity" android:exported="false" android:enableOnBackInvokedCallback="true" android:theme="@style/HorizonLauncherTheme" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|density" android:windowSoftInputMode="adjustResize" />
         <activity android:name="dev.horizon.android.HorizonActivity" android:process=":game" android:exported="false" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboardHidden|keyboard|density|screenLayout" android:windowSoftInputMode="adjustResize" android:theme="@style/HorizonGameTheme">
             <meta-data android:name="android.app.lib_name" android:value="horizon_trampoline" />
             <meta-data android:name="android.app.func_name" android:value="horizon_on_create" />

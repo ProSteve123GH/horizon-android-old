@@ -2,7 +2,7 @@
 
 Search Modrinth (CurseForge support is coming soon) for Java mods, modpacks, resource packs and data packs, and Horizon's
 registry for Horizon's own mods, modpacks, resource packs and shader packs; see how well each one runs before installing it, and install it with its checksum checked. This is item 16 of the roadmap and issue #577. The code is in
-`launcher/src/browser.rs` and `launcher/src/browser/`.
+`packaging/android/test-support/launcher-logic/src/browser.rs` and its `browser/` folder.
 
 ## What it offers
 
@@ -55,19 +55,6 @@ shows. Its required mods that port are installed with it; one with nothing to po
 or GeckoLib) is listed as not ported. A mod that shares its id or a namespace with an installed one is refused. The
 game reads mod content when it starts: start it again after installing. **Remove** deletes the folder and turns it
 off.
-
-### End-to-end check
-
-`tools/mod_browser_harness.py [--mod SLUG] [--query TEXT] [--keep]` runs the whole path a player takes, in a scratch
-game folder: the launcher's `mods search --kind mod`, `mods check` and `mods install` (Modrinth), then the game
-opens a survival world with the mod offscreen (horizon-ctl), places one of its blocks, and crafts one of its recipes
-from vanilla ingredients on a crafting table and takes the result. It times the world's load with and without the
-mod and prints a JSON summary; it exits 1 when a step fails. It needs the launcher, the game and horizon-ctl built
-and the prepared 26.3 resources in `.local`.
-
-On the Mac mini (M4 Pro, offscreen) with Macaw's Fences and Walls (the default): check 4.0 s, install 3.1 s, world
-load 5.4 s without mods and 7.3 s with it (resources 1.1 s and 2.6 s: the mod content folder is built on the first
-start); the hedge places and its recipe crafts 4.
 
 ## Checks on every download
 
@@ -145,9 +132,8 @@ browser installed from it, the URLs asked for in one request (`GET /projects?ids
 (`fabric.mod.json`/`quilt.mod.json` `icon`, `mods.toml` `logoFile`), read from the jar off the UI thread and scaled to
 the row; else a generic glyph. The tab builds only the rows near the view, so a pack of hundreds costs what a few do.
 
-**Vanilla Minecraft** is marked with Horizon's own grass block (`launcher/assets/logos/grass-block.png`, drawn by
-`tools/launcher_grass_block.py` from our palette, not from Mojang's textures): the game-version filter, the Java Edition
-tab and plain Minecraft instances show it. No Mojang file or logo is in the launcher or the repository.
+**Vanilla Minecraft** is marked with Horizon's own grass block, from our palette, not from Mojang's textures:
+the game-version filter, the Java Edition tab and plain Minecraft instances show it. No Mojang file or logo is in the launcher or the repository.
 
 **Source logos.** Modrinth's logo is not shown: Modrinth's own repository says its branding is all rights reserved and
 "the use of Modrinth branding elements, including but not limited to the wrench-in-labyrinth logo, ... is strictly

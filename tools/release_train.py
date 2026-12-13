@@ -67,7 +67,6 @@ OLD_LAUNCHER_PREFIX = "launcher-v"
 GAME_PATHS = ["crates/", "xtask/", "packaging/", "Cargo.toml", "Cargo.lock", "research-lock.json"]
 # Every crate the launcher builds in (cargo metadata --manifest-path launcher/Cargo.toml: the path packages).
 LAUNCHER_PATHS = [
-    "launcher/",
     "crates/horizon-bench/",
     "crates/horizon-friends/",
     "crates/horizon-mcp/",
@@ -83,7 +82,8 @@ LAUNCHER_PATHS = [
     "packaging/icons/",
     "packaging/linux/",
 ]
-LAUNCHER_IGNORED = ["launcher/links.json", "launcher/docs/", "launcher/tests/"]
+# Empty since the Rust launcher left this fork: every remaining launcher path ships a release.
+LAUNCHER_IGNORED = []
 
 # A game release is GitHub's latest (servers and install.sh follow it), so it is the first release people land on:
 # its notes open with the way to the launcher (#1647). Raw HTML on one line, which GitHub shows and every launcher's
@@ -125,7 +125,7 @@ def exporters():
 
 def player_facing(path, kind, exporter_paths=frozenset()):
     """Whether a change to path ships to players in a release of this kind."""
-    if path.endswith(".md") or re.match(r"(crates|launcher)/([\w-]+/)?(examples|tests|benches)/", path):
+    if path.endswith(".md") or re.match(r"crates/([\w-]+/)?(examples|tests|benches)/", path):
         return False
     if kind == "launcher":
         return any(path.startswith(p) for p in LAUNCHER_PATHS) and not any(path.startswith(p) for p in LAUNCHER_IGNORED)

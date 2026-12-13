@@ -1430,6 +1430,13 @@ impl Game<'_> {
             return;
         }
         self.ui.chat.add_recent(&message);
+        // `/goto`, `/stop` and `/path` are the local navigator's (or the
+        // server's own `/stop`): never sent to a server as typed.
+        if let Some(command) = message.strip_prefix('/')
+            && self.local_navigation_command(command)
+        {
+            return;
+        }
         if let Some(args) =
             horizon_profiler_args(&message, self.remote.as_ref().map(|r| &r.chat_tree))
         {

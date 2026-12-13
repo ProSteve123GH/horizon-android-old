@@ -1,5 +1,11 @@
 package dev.horizon.android.launcher
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,11 +59,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.horizon.android.R
 import java.util.Locale
 
 /**
@@ -75,13 +88,13 @@ fun PlayScreen(state: Snapshot, wide: Boolean, short: Boolean, actions: Launcher
                 Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                SectionHeader("Game status")
+                HorizonSectionHeader(stringResource(R.string.play_section_game_status))
                 StatusCard(state, actions, short, Modifier.fillMaxWidth())
                 if (!state.install.installing) {
-                    SectionHeader("Next steps")
+                    HorizonSectionHeader(stringResource(R.string.play_section_next_steps))
                     StepsCard(state.install.installed, Modifier.fillMaxWidth())
                 }
-                SectionHeader("Your instance")
+                HorizonSectionHeader(stringResource(R.string.play_section_instance))
                 VersionCard(state, onClick = { actions.choose("profile") }, Modifier.fillMaxWidth())
             }
             Column(
@@ -93,10 +106,10 @@ fun PlayScreen(state: Snapshot, wide: Boolean, short: Boolean, actions: Launcher
                     Modifier.weight(1f).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    SectionHeader("Quick actions")
+                    HorizonSectionHeader(stringResource(R.string.play_section_quick_actions))
                     QuickActionsCard(actions, short)
                     if (!state.install.installing) {
-                        SectionHeader("Game files")
+                        HorizonSectionHeader(stringResource(R.string.play_section_game_files))
                         InstallCard(state.install, actions, Modifier.fillMaxWidth())
                     }
                 }
@@ -104,24 +117,28 @@ fun PlayScreen(state: Snapshot, wide: Boolean, short: Boolean, actions: Launcher
             }
         }
     } else {
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            SectionHeader("Game status")
-            StatusCard(state, actions, short, Modifier.fillMaxWidth())
+        // The Play action is the page's purpose: keep it pinned while the dashboard scrolls.
+        Column(Modifier.fillMaxSize().padding(bottom = 12.dp)) {
+            Column(
+                Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                HorizonSectionHeader(stringResource(R.string.play_section_game_status))
+                StatusCard(state, actions, short, Modifier.fillMaxWidth())
+                if (!state.install.installing) {
+                    HorizonSectionHeader(stringResource(R.string.play_section_next_steps))
+                    StepsCard(state.install.installed, Modifier.fillMaxWidth())
+                }
+                HorizonSectionHeader(stringResource(R.string.play_section_quick_actions))
+                QuickActionsCard(actions, short)
+                HorizonSectionHeader(stringResource(R.string.play_section_instance))
+                VersionCard(state, onClick = { actions.choose("profile") }, Modifier.fillMaxWidth())
+                if (!state.install.installing) {
+                    HorizonSectionHeader(stringResource(R.string.play_section_game_files))
+                    InstallCard(state.install, actions, Modifier.fillMaxWidth())
+                }
+            }
             PlayActionCard(state, actions.play, short, Modifier.fillMaxWidth())
-            if (!state.install.installing) {
-                SectionHeader("Next steps")
-                StepsCard(state.install.installed, Modifier.fillMaxWidth())
-            }
-            SectionHeader("Quick actions")
-            QuickActionsCard(actions, short)
-            SectionHeader("Game files")
-            VersionCard(state, onClick = { actions.choose("profile") }, Modifier.fillMaxWidth())
-            if (!state.install.installing) {
-                InstallCard(state.install, actions, Modifier.fillMaxWidth())
-            }
         }
     }
 }
@@ -136,14 +153,20 @@ private fun StatusCard(
     modifier: Modifier,
 ) {
     val install = state.install
+    val reduced = LocalReducedMotion.current
+    // Keep the last message so the exit fade has content to draw.
+    val shownError = remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.error) {
+        state.error?.let { shownError.value = it }
+    }
     HorizonCard(modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     when {
-                        install.installing -> "Getting your game ready"
-                        install.installed -> "Ready to play"
-                        else -> "Not installed yet"
+                        install.installing -> stringResource(R.string.play_status_preparing)
+                        install.installed -> stringResource(R.string.play_status_ready)
+                        else -> stringResource(R.string.play_status_not_installed)
                     },
                     style = if (short) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
@@ -175,12 +198,18 @@ private fun StatusCard(
                 }
             }
         }
-        state.error?.let { ErrorCard(it) }
+        AnimatedVisibility(
+            visible = state.error != null,
+            enter = fadeIn(tween(if (reduced) 100 else HorizonMotion.ShortIn)),
+            exit = fadeOut(tween(if (reduced) 90 else HorizonMotion.ShortOut)),
+        ) {
+            shownError.value?.let { ErrorCard(it) }
+        }
         AccountRow(state, actions.openAccount)
         if (install.installing) {
             Spacer(Modifier.height(12.dp))
             Text(
-                "Installation progress",
+                stringResource(R.string.play_installation_progress),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -199,7 +228,7 @@ private fun StatusCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (install.cancelable) {
-                TextButton(onClick = actions.cancelImport) { Text("Cancel import") }
+                TextButton(onClick = actions.cancelImport) { Text(stringResource(R.string.play_cancel_import)) }
             }
         }
     }
@@ -324,7 +353,7 @@ private fun ImportOptions(install: Install, actions: LauncherActions) {
         }
         if (install.freeBytes > 0) {
             Text(
-                "${formatBytes(install.freeBytes)} free on this device. The Download button remains the official Mojang path.",
+                stringResource(R.string.play_free_space, formatBytes(install.freeBytes)),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -347,7 +376,11 @@ private fun InstalledDetails(install: Install, actions: LauncherActions) {
         )
         if (install.filesMissing > 0) {
             Text(
-                "${install.filesMissing} source files were missing and downloaded automatically.",
+                pluralStringResource(
+                    R.plurals.play_files_missing,
+                    install.filesMissing.toInt(),
+                    install.filesMissing,
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -375,21 +408,31 @@ private fun formatBytes(bytes: Long): String = when {
 
 @Composable
 fun RemoveInstallationDialog(install: Install, onDismiss: () -> Unit) {
+    val error = remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Rounded.DeleteOutline, null) },
         title = { Text("Remove Minecraft resources?") },
         text = {
-            Text(
-                "This deletes the prepared Minecraft 26.3 files (${formatBytes(install.sizeBytes)}) " +
-                    "so you can import or download them again. Saves, profiles, packs and mods stay.",
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "This deletes the prepared Minecraft 26.3 files (${formatBytes(install.sizeBytes)}) " +
+                        "so you can import or download them again. Saves, profiles, packs and mods stay.",
+                )
+                error.value?.let { message ->
+                    Text(
+                        message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
         },
         confirmButton = {
             TextButton(
                 onClick = {
-                    act("remove_installation")
-                    onDismiss()
+                    val reply = act("remove_installation")
+                    if (reply.error == null) onDismiss() else error.value = reply.error
                 },
             ) { Text("Remove") }
         },
@@ -487,7 +530,7 @@ private fun VersionCard(state: Snapshot, onClick: () -> Unit, modifier: Modifier
 private fun WorldsButton(onOpen: () -> Unit, modifier: Modifier, short: Boolean) {
     OutlinedButton(
         onClick = onOpen,
-        modifier = modifier.height(if (short) 48.dp else 56.dp),
+        modifier = modifier.heightIn(min = if (short) 48.dp else 56.dp),
         shape = RoundedCornerShape(16.dp),
         contentPadding = PaddingValues(horizontal = 8.dp),
     ) {
@@ -501,7 +544,7 @@ private fun WorldsButton(onOpen: () -> Unit, modifier: Modifier, short: Boolean)
 private fun ServersButton(onOpen: () -> Unit, modifier: Modifier, short: Boolean) {
     OutlinedButton(
         onClick = onOpen,
-        modifier = modifier.height(if (short) 48.dp else 56.dp),
+        modifier = modifier.heightIn(min = if (short) 48.dp else 56.dp),
         shape = RoundedCornerShape(16.dp),
         contentPadding = PaddingValues(horizontal = 8.dp),
     ) {
@@ -515,7 +558,7 @@ private fun ServersButton(onOpen: () -> Unit, modifier: Modifier, short: Boolean
 private fun ScreenshotsButton(onOpen: () -> Unit, modifier: Modifier, short: Boolean) {
     OutlinedButton(
         onClick = onOpen,
-        modifier = modifier.height(if (short) 48.dp else 56.dp),
+        modifier = modifier.heightIn(min = if (short) 48.dp else 56.dp),
         shape = RoundedCornerShape(16.dp),
         contentPadding = PaddingValues(horizontal = 8.dp),
     ) {
@@ -529,7 +572,7 @@ private fun ScreenshotsButton(onOpen: () -> Unit, modifier: Modifier, short: Boo
 private fun TouchLayoutsButton(onOpen: () -> Unit, modifier: Modifier, short: Boolean) {
     OutlinedButton(
         onClick = onOpen,
-        modifier = modifier.height(if (short) 48.dp else 56.dp),
+        modifier = modifier.heightIn(min = if (short) 48.dp else 56.dp),
         shape = RoundedCornerShape(16.dp),
         contentPadding = PaddingValues(horizontal = 8.dp),
     ) {
@@ -538,6 +581,9 @@ private fun TouchLayoutsButton(onOpen: () -> Unit, modifier: Modifier, short: Bo
         Text("Touch layouts", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
+
+/** Which action the pinned card offers; progress updates never change it. */
+private enum class PlayAction { Installing, Play, Retry, Download }
 
 /** Primary action: a large filled button, or the live progress state while installing. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -549,48 +595,74 @@ private fun PlayActionCard(
     modifier: Modifier,
 ) {
     val install = state.install
+    val reduced = LocalReducedMotion.current
+    val action = when {
+        install.installing -> PlayAction.Installing
+        install.installed -> PlayAction.Play
+        state.error != null -> PlayAction.Retry
+        else -> PlayAction.Download
+    }
     HorizonCard(modifier = modifier, tonal = true) {
-        if (install.installing) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                LoadingIndicator(Modifier.size(if (short) 36.dp else 44.dp))
-                Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                    Text(install.stage, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // Only the variant fades; the progress text inside the installing row updates in place.
+        AnimatedContent(
+            targetState = action,
+            transitionSpec = {
+                fadeIn(tween(if (reduced) 100 else HorizonMotion.ShortIn)) togetherWith
+                    fadeOut(tween(if (reduced) 90 else HorizonMotion.ShortOut))
+            },
+            label = "play-action",
+        ) { variant ->
+            if (variant == PlayAction.Installing) {
+                // The status card carries the detailed progress; this pinned card stays one line.
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    LoadingIndicator(Modifier.size(if (short) 28.dp else 32.dp))
                     Text(
-                        "${(install.overall * 100).toInt()}%",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold,
+                        stringResource(
+                            R.string.play_installing_line,
+                            install.stage,
+                            (install.overall * 100).toInt(),
+                        ),
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-            }
-        } else {
-            Button(
-                onClick = onPlay,
-                modifier = Modifier.fillMaxWidth().height(if (short) 60.dp else 68.dp),
-                shapes = ButtonDefaults.shapes(),
-                contentPadding = PaddingValues(horizontal = 24.dp),
-            ) {
-                Icon(
-                    when {
-                        install.installed -> Icons.Rounded.PlayArrow
-                        state.error != null -> Icons.Rounded.Refresh
-                        else -> Icons.Rounded.Download
-                    },
-                    contentDescription = null,
-                    modifier = Modifier.size(28.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    when {
-                        install.installed -> "Play"
-                        state.error != null -> "Retry installation"
-                        else -> "Download Minecraft 26.3"
-                    },
-                    style = if (install.installed) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            } else {
+                Button(
+                    onClick = onPlay,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = if (short) 60.dp else 68.dp),
+                    shapes = ButtonDefaults.shapes(),
+                    contentPadding = PaddingValues(horizontal = 24.dp),
+                ) {
+                    Icon(
+                        when (variant) {
+                            PlayAction.Play -> Icons.Rounded.PlayArrow
+                            PlayAction.Retry -> Icons.Rounded.Refresh
+                            else -> Icons.Rounded.Download
+                        },
+                        contentDescription = null,
+                        modifier = Modifier.size(28.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        when (variant) {
+                            PlayAction.Play -> "Play"
+                            PlayAction.Retry -> "Retry installation"
+                            else -> "Download Minecraft 26.3"
+                        },
+                        style = if (variant == PlayAction.Play) {
+                            MaterialTheme.typography.headlineSmall
+                        } else {
+                            MaterialTheme.typography.titleMedium
+                        },
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }

@@ -34,9 +34,9 @@ custom cape choices remain local.
 
 ## Frontend and engine boundary
 
-`launcher/src/account.rs` and `account/ely.rs` implement account operations and
-credential storage. `skins/{library,cloud,preview}.rs` provide the frontend-neutral
-wardrobe, provider operations and textured 3D preview. Android's `wardrobe.rs` is a
+`packaging/android/test-support/launcher-logic/src/account.rs` and `account/ely.rs` implement
+account operations and credential storage. `skins/{library,cloud,preview}.rs` beside them provide
+the frontend-neutral wardrobe, provider operations and textured 3D preview. Android's `wardrobe.rs` is a
 view over these APIs. No UI object is passed into the game.
 
 At launch, the frontend writes `horizon-appearance.json` into the explicit game

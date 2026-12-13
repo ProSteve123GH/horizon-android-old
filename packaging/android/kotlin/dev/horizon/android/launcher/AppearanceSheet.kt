@@ -4,6 +4,11 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -54,8 +59,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.horizon.android.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -147,7 +154,7 @@ fun AppearanceSheet(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                "Launcher appearance",
+                stringResource(R.string.appearance_title),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -158,26 +165,19 @@ fun AppearanceSheet(
             )
 
             Spacer(Modifier.height(8.dp))
-            Text("Theme", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                themes.forEach { theme ->
-                    FilterChip(
-                        selected = current.theme == theme.key,
-                        onClick = { applyAction("appearance_theme", theme.key) },
-                        label = { Text(theme.label) },
-                        leadingIcon = {
-                            if (current.theme == theme.key) {
-                                Icon(Icons.Rounded.Check, null, Modifier.size(16.dp))
-                            } else {
-                                Spacer(Modifier.size(16.dp))
-                            }
-                        },
-                    )
-                }
-            }
+            Text(
+                stringResource(R.string.appearance_theme),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            val themeIndex = themes.indexOfFirst { it.key == current.theme }.coerceAtLeast(0)
+            HorizonSegmented(
+                options = themes.map { it.label },
+                selected = themeIndex,
+                onSelect = { index ->
+                    themes.getOrNull(index)?.let { applyAction("appearance_theme", it.key) }
+                },
+            )
 
             Spacer(Modifier.height(8.dp))
             Text("Accent color", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -339,6 +339,7 @@ private fun AccentDot(accent: AccentChoice, selected: Boolean) {
 
 @Composable
 private fun BackgroundPreview(appearance: LauncherAppearance) {
+    val reduced = LocalReducedMotion.current
     val path = appearance.backgroundPath
     val bitmap by produceState<Bitmap?>(null, path, appearance.backgroundRevision) {
         value = if (path == null) {
@@ -354,39 +355,50 @@ private fun BackgroundPreview(appearance: LauncherAppearance) {
             .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer),
     ) {
-        val image = bitmap
-        if (image != null) {
-            Image(
-                bitmap = image.asImageBitmap(),
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(
-                        listOf(Color.Transparent, MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)),
+        AnimatedContent(
+            targetState = bitmap,
+            transitionSpec = {
+                if (reduced) {
+                    fadeIn(tween(100)) togetherWith fadeOut(tween(90))
+                } else {
+                    fadeIn(tween(200)) togetherWith fadeOut(tween(150))
+                }
+            },
+            label = "backgroundPreview",
+        ) { image ->
+            if (image != null) {
+                Image(
+                    bitmap = image.asImageBitmap(),
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)),
+                        ),
                     ),
-                ),
-            )
-        } else {
-            Column(
-                Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Icon(
-                    if (appearance.backgroundMissing) Icons.Rounded.Wallpaper else Icons.Rounded.Photo,
-                    null,
-                    Modifier.size(36.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    if (appearance.backgroundMissing) "Saved image unavailable" else "Horizon default",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            } else {
+                Column(
+                    Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        if (appearance.backgroundMissing) Icons.Rounded.Wallpaper else Icons.Rounded.Photo,
+                        null,
+                        Modifier.size(36.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        if (appearance.backgroundMissing) "Saved image unavailable" else "Horizon default",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
         Text(

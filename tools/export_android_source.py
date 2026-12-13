@@ -14,7 +14,7 @@ import zipfile
 from check_public_tree import prohibited
 
 ROOT = Path(__file__).resolve().parents[1]
-DIRECTORIES = {'.githooks', '.github', 'benchmarks', 'crates', 'docs', 'launcher',
+DIRECTORIES = {'.githooks', '.github', 'benchmarks', 'crates', 'docs',
                'mods', 'packaging', 'packs', 'tests', 'third_party', 'tools', 'website', 'xtask'}
 FILES = {'.dockerignore', '.gitattributes', '.gitignore', 'AGENTS.md', 'CLAUDE.md',
          'Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', 'CONTRIBUTING.md', 'CONTRIBUTING_ANDROID.md', 'LICENSE', 'README.md',

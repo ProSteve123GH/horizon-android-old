@@ -391,6 +391,10 @@ mod play_input;
 mod play_keys;
 mod player_equip;
 pub(crate) mod player_hooks;
+mod player_navigation;
+mod player_navigation_glue;
+#[cfg(test)]
+mod player_navigation_tests;
 mod player_spawn;
 mod pointer_capture;
 #[cfg(test)]
@@ -2895,6 +2899,16 @@ struct Game<'a> {
     flight: Option<control::Flight>,
     /// The running agent action from the control socket (game/agent.rs).
     agent: agent::Agent,
+    /// The `/goto` navigation being followed (game/player_navigation.rs).
+    player_navigator: Option<player_navigation::PlayerNavigator>,
+    /// The goal `/goal` keeps for `/path` (game/player_navigation_glue.rs).
+    navigation_goal: Option<player_navigation::goal::StoredGoal>,
+    /// The tick `/pause` began, while the navigator is held.
+    navigation_paused: Option<u64>,
+    /// The tick the chat opened, while it holds the navigation's clocks.
+    navigation_chat_pause: Option<u64>,
+    /// The dimension the navigation started in: leaving it ends it.
+    navigation_dimension: Option<Dim>,
     /// Widget commands waiting for the frame after a click (game/ui_control.rs).
     ui_wait: ui_control::UiWait,
     /// What happened, for `events` and `wait-for` (game/events.rs).
@@ -12117,6 +12131,11 @@ impl<'a> Game<'a> {
             profile: profile_capture::Profile::new(slow_frame_ms),
             tick_script: tick_script::TickScript::from_env(),
             agent: agent::Agent::default(),
+            player_navigator: None,
+            navigation_goal: None,
+            navigation_paused: None,
+            navigation_chat_pause: None,
+            navigation_dimension: None,
             view_frustum: None,
             entity_section_visibility_valid: false,
             entity_section_camera: None,

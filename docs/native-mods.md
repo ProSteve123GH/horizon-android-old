@@ -439,7 +439,7 @@ changing the player's saved shader selection); other packs are unaffected.
 
 A bundle is a folder with a `horizon-mixin.toml`. Besides its helpers and modules (horizon-mixins' README) it can
 have its own crate, data files and a post-build step (horizon-mixins 0.6.0). The test bundle
-[`launcher/tests/fixtures/native-crate-demo`](../launcher/tests/fixtures/native-crate-demo) uses all of them:
+`launcher/tests/fixtures/native-crate-demo` uses all of them:
 
 ```
 native-crate-demo/
@@ -1861,7 +1861,7 @@ the mods, warns in red, and builds only from "I trust these mods: build"; the ro
 one fails, on the instance being built only; one build runs at a time. Trusting native code is the player's decision,
 never an agent's.
 
-1. **Rust.** The launcher's own toolchain ([`rust_toolchain`](../launcher/src/rust_toolchain.rs)): Rust 1.99.1's
+1. **Rust.** The launcher's own toolchain (`rust_toolchain`): Rust 1.99.1's
    official `rustc`, `cargo` and `rust-std` (and `rust-mingw` on Windows), each pinned by SHA-256, downloaded once
    from static.rust-lang.org into `<launcher data>/rust/`, with its own Cargo home `<launcher data>/cargo/`. No
    rustup, nothing on the system; the player's own Rust is never used. It ships for macOS (Apple Silicon and Intel), Linux

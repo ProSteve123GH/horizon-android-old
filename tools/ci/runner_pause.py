@@ -156,8 +156,8 @@ def game_process():
             command = (entry / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
         except OSError:
             continue
-        # A Horizon game counts when he started it (its parent is his launcher), not when a harness or agent did.
-        if GAME.search(command) or (" --offscreen" not in command and "/horizon-launcher/" in command
+        # A Horizon game counts when it runs in a window, not when a harness or agent started it offscreen.
+        if GAME.search(command) or (" --offscreen" not in command
                                     and "horizon-client" in command.split(" ")[0]):
             if not ci_process(int(entry.name)):
                 return f"process {entry.name}: {command[:120]}"

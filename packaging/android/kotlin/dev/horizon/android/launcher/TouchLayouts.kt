@@ -3,11 +3,11 @@ package dev.horizon.android.launcher
 import android.graphics.Paint
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -30,21 +29,15 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,12 +52,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.horizon.android.R
-import org.json.JSONArray
 import org.json.JSONObject
 
 private fun JSONObject.nullableString(key: String): String? {
@@ -73,9 +66,21 @@ private fun JSONObject.nullableString(key: String): String? {
 }
 
 /** The fixed controls, in the engine's `Control::ALL` order (bridge.rs CONTROL_LABELS). */
-private val TOUCH_CONTROL_LABELS = listOf(
-    "Move", "Sprint", "Jump", "Sneak", "Attack", "Use", "Chat", "Pause", "Settings", "Inventory",
-    "Debug", "Perspective", "Offhand", "Shield",
+private val TOUCH_CONTROL_LABEL_KEYS = listOf(
+    R.string.touch_control_move,
+    R.string.touch_control_sprint,
+    R.string.touch_control_jump,
+    R.string.touch_control_sneak,
+    R.string.touch_control_attack,
+    R.string.touch_control_use,
+    R.string.touch_control_chat,
+    R.string.touch_control_pause,
+    R.string.touch_control_settings,
+    R.string.touch_control_inventory,
+    R.string.touch_control_debug,
+    R.string.touch_control_perspective,
+    R.string.touch_control_offhand,
+    R.string.touch_control_shield,
 )
 
 /** Which placements row a snapshot's control mode draws, the engine's `Mode::index`. */
@@ -123,192 +128,196 @@ internal data class TouchLayoutsState(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun TouchLayoutsSheet(
     onDismiss: () -> Unit,
     onImportTouch: (String?) -> Unit,
     onEdit: (String) -> Unit,
 ) {
+    val context = LocalContext.current
     var state by remember { mutableStateOf<TouchLayoutsState?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var applying by remember { mutableStateOf<TouchProfile?>(null) }
+    var applyError by remember { mutableStateOf<String?>(null) }
     var renaming by remember { mutableStateOf<TouchProfile?>(null) }
     var deleting by remember { mutableStateOf<TouchProfile?>(null) }
     var resetting by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf(false) }
+    var dialogError by remember { mutableStateOf<String?>(null) }
+    val reduced = LocalReducedMotion.current
     // SAF document picker: the native side handles kind="touch" (importDocument).
     val touchPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onImportTouch(uri.toString())
     }
 
-    val reload: () -> Unit = {
+    fun reload() {
         val reply = act("touch_layouts")
         val root = reply.ok as? JSONObject
         if (root == null) {
-            error = reply.error ?: "Could not load touch layout profiles"
+            error = reply.error ?: context.getString(R.string.touch_load_failed)
         } else {
             state = TouchLayoutsState.parse(root)
             error = null
         }
     }
+
+    // L5: the bridge call and its parse run after composition, not while remembering state.
     LaunchedEffect(Unit) { reload() }
 
-    fun finish(action: () -> Reply, failure: String) {
+    /** Runs an action, reloads, and returns the action's (or else the reload's) error for the caller. */
+    fun applyAction(action: () -> Reply): String? {
         val reply = action()
-        error = if (reply.error != null) reply.error ?: failure else null
         reload()
+        return reply.error ?: error
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    HorizonSheet(
+        title = stringResource(R.string.touch_title),
+        subtitle = state?.let { stringResource(R.string.touch_subtitle, it.instance, it.modeLabel) },
+        headerAction = {
+            PrimaryAction(
+                label = stringResource(R.string.touch_new),
+                icon = Icons.Rounded.Add,
+                onClick = {
+                    error = null
+                    dialogError = null
+                    naming = true
+                },
+            )
+        },
+        onDismiss = onDismiss,
     ) {
         val current = state
         if (current == null) {
-            Box(Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) {
-                if (error == null) LinearWavyProgressIndicator(Modifier.fillMaxWidth()) else Text(error.orEmpty())
+            item(key = "loading") {
+                if (error == null) {
+                    HorizonLoading(label = stringResource(R.string.touch_loading))
+                } else {
+                    HorizonErrorBanner(message = error.orEmpty(), retry = { reload() })
+                }
             }
         } else {
-            LazyColumn(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                item(key = "header") {
-                    Column(Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    "Touch layout profiles",
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                Text(
-                                    "For ${current.instance} · ${current.modeLabel}. Move and resize the " +
-                                        "controls themselves inside the game's Options › Controls; a profile " +
-                                        "snapshots that arrangement so you can switch between saved ones.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Button(
-                                onClick = {
-                                    error = null
-                                    naming = true
-                                },
-                                contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
-                            ) {
-                                Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("New")
-                            }
-                        }
-                        current.selectedName?.let { name ->
-                            Text(
-                                "Applying \"$name\"",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(top = 8.dp),
-                            )
-                        }
-                        current.warning?.let {
-                            Text(
-                                it,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.padding(top = 8.dp),
-                            )
-                        }
-                        error?.let {
-                            Text(
-                                it,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.padding(top = 8.dp),
-                            )
-                        }
-                    }
+            item(key = "hint") {
+                Text(
+                    stringResource(R.string.touch_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
+            current.selectedName?.let { name ->
+                item(key = "active") {
+                    Text(
+                        // M27: this is the profile already in force, not one being applied.
+                        stringResource(R.string.touch_active, name),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    )
                 }
-                items(current.profiles, key = { it.id }) { profile ->
+            }
+            item(key = "warning") {
+                val shown = rememberFadingText(current.warning)
+                AnimatedVisibility(
+                    visible = current.warning != null,
+                    enter = noticeEnter(reduced),
+                    exit = noticeExit(reduced),
+                ) {
+                    Text(
+                        shown.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    )
+                }
+            }
+            item(key = "error") {
+                val shown = rememberFadingText(error)
+                AnimatedVisibility(
+                    visible = error != null,
+                    enter = noticeEnter(reduced),
+                    exit = noticeExit(reduced),
+                ) {
+                    HorizonErrorBanner(
+                        message = shown.orEmpty(),
+                        dismiss = { error = null },
+                    )
+                }
+            }
+            if (current.profiles.isEmpty()) {
+                item(key = "empty") {
+                    HorizonEmptyState(
+                        icon = Icons.Rounded.TouchApp,
+                        title = stringResource(R.string.touch_empty_title),
+                        body = stringResource(R.string.touch_empty_body),
+                    )
+                }
+            }
+            items(current.profiles, key = { it.id }) { profile ->
+                Box(
+                    Modifier
+                        .then(if (reduced) Modifier else Modifier.animateItem())
+                        .padding(bottom = 4.dp),
+                ) {
                     ProfileCard(
                         profile = profile,
                         shape = RoundedCornerShape(20.dp),
-                        onApply = { applying = profile },
-                        onRename = { renaming = profile },
-                        onSave = {
-                            finish(
-                                { act("touch_layout_save", profile.id) },
-                                "Could not update ${profile.name}",
-                            )
+                        onApply = {
+                            applyError = null
+                            applying = profile
                         },
-                        onDuplicate = {
-                            finish(
-                                { act("touch_layout_duplicate", profile.id) },
-                                "Could not duplicate ${profile.name}",
-                            )
+                        onRename = {
+                            dialogError = null
+                            renaming = profile
                         },
+                        onSave = { error = applyAction { act("touch_layout_save", profile.id) } },
+                        onDuplicate = { error = applyAction { act("touch_layout_duplicate", profile.id) } },
                         onDelete = { deleting = profile },
                         onEdit = { onEdit(profile.id) },
                     )
                 }
-                item(key = "tools") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = { touchPicker.launch(arrayOf("application/json", "*/*")) },
-                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp),
-                        ) {
-                            Icon(Icons.Rounded.ContentCopy, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.touch_import))
-                        }
-                        val draftProfile = current.profiles.firstOrNull { it.selected }
-                            ?: current.profiles.firstOrNull()
-                        if (draftProfile != null) {
-                            OutlinedButton(
-                                onClick = { onEdit(draftProfile.id) },
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                            ) {
-                                Icon(Icons.Rounded.Edit, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(stringResource(R.string.touch_editor))
-                            }
-                        }
-                    }
-                }
-                if (current.profiles.isEmpty()) {
-                    item(key = "empty") {
-                        Text(
-                            "No layout profiles yet. \"New\" snapshots the controls as they are set up " +
-                                "in the game right now.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 8.dp, top = 8.dp, bottom = 8.dp),
-                        )
-                    }
-                }
-                item(key = "reset") {
+            }
+            item(key = "tools") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
-                        onClick = { resetting = true },
-                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 48.dp),
+                        onClick = { touchPicker.launch(arrayOf("application/json", "*/*")) },
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp),
                     ) {
-                        Icon(Icons.Rounded.RestartAlt, null, Modifier.size(18.dp))
+                        Icon(Icons.Rounded.ContentCopy, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Reset to the default layout")
+                        Text(stringResource(R.string.touch_import))
+                    }
+                    val draftProfile = current.profiles.firstOrNull { it.selected }
+                        ?: current.profiles.firstOrNull()
+                    if (draftProfile != null) {
+                        OutlinedButton(
+                            onClick = { onEdit(draftProfile.id) },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        ) {
+                            Icon(Icons.Rounded.Edit, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.touch_editor))
+                        }
                     }
                 }
-                item(key = "note") {
-                    Text(
-                        "A profile keeps the control mode, every placement, button visibility and the " +
-                            "positions of your custom keys. Applying one replaces those in the current " +
-                            "instance; sensitivity, handedness, the dynamic joystick, the gyroscope and " +
-                            "your key actions are never changed, and a key you added later keeps its own " +
-                            "position. Changes apply when the touch controls are next reloaded.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 8.dp, top = 8.dp, end = 8.dp),
-                    )
+            }
+            item(key = "reset") {
+                OutlinedButton(
+                    onClick = { resetting = true },
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 48.dp),
+                ) {
+                    Icon(Icons.Rounded.RestartAlt, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.touch_reset))
                 }
+            }
+            item(key = "note") {
+                Text(
+                    stringResource(R.string.touch_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 8.dp, top = 8.dp, end = 8.dp),
+                )
             }
         }
     }
@@ -316,7 +325,7 @@ fun TouchLayoutsSheet(
     applying?.let { profile ->
         AlertDialog(
             onDismissRequest = { applying = null },
-            title = { Text("Apply ${profile.name}?") },
+            title = { Text(stringResource(R.string.touch_apply_title, profile.name)) },
             text = {
                 Column(Modifier.heightIn(max = 460.dp)) {
                     if (profile.valid) {
@@ -329,108 +338,108 @@ fun TouchLayoutsSheet(
                         )
                     } else {
                         Text(
-                            "This snapshot is not readable by this build and cannot be applied.",
+                            stringResource(R.string.touch_apply_unreadable),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.error,
                             modifier = Modifier.padding(bottom = 10.dp),
                         )
                     }
                     Text(
-                        "The current control mode, placements, button visibility and custom-key " +
-                            "positions in this instance are replaced. Save the arrangement you have " +
-                            "now as a new profile first if you want to switch back to it.",
+                        stringResource(R.string.touch_apply_body),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    applyError?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = 10.dp),
+                        )
+                    }
                 }
             },
             confirmButton = {
                 Button(
                     enabled = profile.valid,
                     onClick = {
-                        finish(
-                            { act("touch_layout_apply", profile.id) },
-                            "Could not apply ${profile.name}",
-                        )
-                        applying = null
+                        // L33: keep the dialog open with the error when applying fails.
+                        val failure = applyAction { act("touch_layout_apply", profile.id) }
+                        applyError = failure
+                        if (failure == null) applying = null
                     },
-                ) { Text("Apply") }
+                ) { Text(stringResource(R.string.touch_apply)) }
             },
-            dismissButton = { TextButton(onClick = { applying = null }) { Text("Cancel") } },
+            dismissButton = {
+                TextButton(onClick = { applying = null }) {
+                    Text(stringResource(R.string.touch_cancel))
+                }
+            },
         )
     }
 
     renaming?.let { profile ->
         NameDialog(
-            title = "Rename layout profile",
+            title = stringResource(R.string.touch_rename_title),
             initial = profile.name,
-            confirm = "Save",
-            onDismiss = { renaming = null },
+            confirm = stringResource(R.string.touch_save),
+            errorProvider = { dialogError },
+            onDismiss = {
+                renaming = null
+                dialogError = null
+            },
         ) { name ->
             val request = JSONObject().put("id", profile.id).put("name", name)
-            finish({ act("touch_layout_rename", request.toString()) }, "Could not rename ${profile.name}")
-            renaming = null
+            dialogError = applyAction { act("touch_layout_rename", request.toString()) }
         }
     }
 
     if (naming) {
         NameDialog(
-            title = "New layout profile",
+            title = stringResource(R.string.touch_new_title),
             initial = "",
-            confirm = "Save",
-            onDismiss = { naming = false },
+            confirm = stringResource(R.string.touch_save),
+            errorProvider = { dialogError },
+            onDismiss = {
+                naming = false
+                dialogError = null
+            },
         ) { name ->
-            finish({ act("touch_layout_create", name) }, "Could not save the layout profile")
-            naming = false
+            dialogError = applyAction { act("touch_layout_create", name) }
         }
     }
 
     deleting?.let { profile ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text("Delete ${profile.name}?") },
-            text = {
-                Text(
-                    "Only this snapshot is removed. The touch layout keeps whatever is applied right now.",
-                )
+        HorizonConfirmDialog(
+            title = stringResource(R.string.touch_delete_title, profile.name),
+            body = stringResource(R.string.touch_delete_body),
+            confirmLabel = stringResource(R.string.touch_delete),
+            dismissLabel = stringResource(R.string.touch_cancel),
+            destructive = true,
+            onConfirm = {
+                error = applyAction { act("touch_layout_delete", profile.id) }
+                deleting = null
             },
-            confirmButton = {
-                Button(onClick = {
-                    finish(
-                        { act("touch_layout_delete", profile.id) },
-                        "Could not delete ${profile.name}",
-                    )
-                    deleting = null
-                }) { Text("Delete") }
-            },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+            onDismiss = { deleting = null },
         )
     }
 
     if (resetting) {
-        AlertDialog(
-            onDismissRequest = { resetting = false },
-            title = { Text("Reset to the default layout?") },
-            text = {
-                Text(
-                    "The placements and button visibility go back to the factory defaults and the active " +
-                        "profile is cleared. Custom keys are kept with their key actions and return to the " +
-                        "factory grid; sensitivity, handedness and the gyroscope stay as they are.",
-                )
+        HorizonConfirmDialog(
+            title = stringResource(R.string.touch_reset_title),
+            body = stringResource(R.string.touch_reset_body),
+            confirmLabel = stringResource(R.string.touch_reset_action),
+            dismissLabel = stringResource(R.string.touch_cancel),
+            destructive = true,
+            onConfirm = {
+                error = applyAction { act("touch_layout_reset") }
+                resetting = false
             },
-            confirmButton = {
-                Button(onClick = {
-                    finish({ act("touch_layout_reset") }, "Could not restore the default layout")
-                    resetting = false
-                }) { Text("Reset") }
-            },
-            dismissButton = { TextButton(onClick = { resetting = false }) { Text("Cancel") } },
+            onDismiss = { resetting = false },
         )
     }
-
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ProfileCard(
     profile: TouchProfile,
@@ -473,18 +482,22 @@ private fun ProfileCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        if (profile.selected) "Applied" else "Tap to apply",
+                        if (profile.selected) {
+                            stringResource(R.string.touch_applied)
+                        } else {
+                            stringResource(R.string.touch_tap_to_apply)
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )
                 }
                 Box {
                     IconButton(onClick = { menu = true }) {
-                        Icon(Icons.Rounded.MoreVert, "More for ${profile.name}")
+                        Icon(Icons.Rounded.MoreVert, stringResource(R.string.touch_more, profile.name))
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(
-                            text = { Text("Save the current layout here") },
+                            text = { Text(stringResource(R.string.touch_save_current)) },
                             leadingIcon = { Icon(Icons.Rounded.Edit, null) },
                             onClick = { menu = false; onSave() },
                         )
@@ -494,17 +507,17 @@ private fun ProfileCard(
                             onClick = { menu = false; onEdit() },
                         )
                         DropdownMenuItem(
-                            text = { Text("Rename") },
+                            text = { Text(stringResource(R.string.touch_rename)) },
                             leadingIcon = { Icon(Icons.Rounded.Edit, null) },
                             onClick = { menu = false; onRename() },
                         )
                         DropdownMenuItem(
-                            text = { Text("Duplicate") },
+                            text = { Text(stringResource(R.string.touch_duplicate)) },
                             leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },
                             onClick = { menu = false; onDuplicate() },
                         )
                         DropdownMenuItem(
-                            text = { Text("Delete") },
+                            text = { Text(stringResource(R.string.touch_delete)) },
                             leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null) },
                             onClick = { menu = false; onDelete() },
                         )
@@ -521,7 +534,7 @@ private fun ProfileCard(
                 )
             } else {
                 Text(
-                    "This snapshot is not readable by this build.",
+                    stringResource(R.string.touch_unreadable),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.error,
                 )
@@ -537,6 +550,9 @@ private fun ProfileCard(
 @Composable
 private fun TouchPreview(snapshot: JSONObject, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
+    // Resolve the labels before the Canvas draw scope, which cannot call composables.
+    val controlLabels = TOUCH_CONTROL_LABEL_KEYS.map { stringResource(it) }
+    val keyLabel = stringResource(R.string.touch_preview_key)
     Canvas(modifier) {
         val mode = snapshot.optString("mode", "crosshair")
         val chosenRow = TOUCH_MODE_ROWS[mode] ?: 0
@@ -563,7 +579,7 @@ private fun TouchPreview(snapshot: JSONObject, modifier: Modifier = Modifier) {
                     center = point,
                     style = if (hidden) Stroke(1.5.dp.toPx()) else Fill,
                 )
-                val label = TOUCH_CONTROL_LABELS.getOrNull(index)
+                val label = controlLabels.getOrNull(index)
                 if (label != null && radius >= 11.dp.toPx()) {
                     drawIntoCanvas { canvas ->
                         val paint = Paint()
@@ -608,7 +624,7 @@ private fun TouchPreview(snapshot: JSONObject, modifier: Modifier = Modifier) {
                         paint.textSize = 9.dp.toPx()
                         paint.color = colors.onTertiaryContainer.toArgb()
                         canvas.nativeCanvas.drawText(
-                            customButtonLabel(key),
+                            customButtonLabel(key, keyLabel),
                             point.x,
                             point.y,
                             paint,
@@ -621,10 +637,10 @@ private fun TouchPreview(snapshot: JSONObject, modifier: Modifier = Modifier) {
 }
 
 /** A short readable label for a custom key token in the preview. */
-private fun customButtonLabel(key: String): String = when {
-    key.isBlank() || key == "key.keyboard.unknown" -> "Key"
+private fun customButtonLabel(key: String, fallback: String): String = when {
+    key.isBlank() || key == "key.keyboard.unknown" -> fallback
     key.startsWith("action:") -> key.removePrefix("action:").replace('_', ' ')
     key.startsWith("key.keyboard.") -> key.removePrefix("key.keyboard.").replace('_', ' ')
         .replaceFirstChar { it.uppercase() }
-    else -> "Key"
+    else -> fallback
 }

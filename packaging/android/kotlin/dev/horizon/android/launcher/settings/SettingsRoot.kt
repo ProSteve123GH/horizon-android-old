@@ -1,10 +1,17 @@
 package dev.horizon.android.launcher.settings
 
 import android.os.Build
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,11 +23,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Search
@@ -33,38 +42,34 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.horizon.android.R
-import dev.horizon.android.launcher.Avatar
+import dev.horizon.android.launcher.HorizonEmptyState
+import dev.horizon.android.launcher.HorizonMotion
+import dev.horizon.android.launcher.HorizonSectionHeader
+import dev.horizon.android.launcher.HorizonTopBar
 import dev.horizon.android.launcher.LauncherActions
+import dev.horizon.android.launcher.LocalReducedMotion
 import dev.horizon.android.launcher.SettingRow
 import dev.horizon.android.launcher.Snapshot
 import dev.horizon.android.launcher.act
-import dev.horizon.android.launcher.settings.sections.AccountsSection
-import dev.horizon.android.launcher.settings.sections.AppearanceSection
-import dev.horizon.android.launcher.settings.sections.DiagnosticsSection
-import dev.horizon.android.launcher.settings.sections.DisplaySection
-import dev.horizon.android.launcher.settings.sections.GeneralSection
-import dev.horizon.android.launcher.settings.sections.GraphicsSection
-import dev.horizon.android.launcher.settings.sections.ModsSection
+import dev.horizon.android.launcher.settings.sections.CategorySection
 import dev.horizon.android.launcher.settings.sections.SectionScope
 import dev.horizon.android.launcher.settings.sections.SettingsRowList
-import dev.horizon.android.launcher.settings.sections.StorageSection
 
 /**
- * CloudStream-style settings: an instance header, a search box, category cards,
- * detail pages with a breadcrumb back, and a build-info footer. All data still
- * comes from [Snapshot.settings] and every action uses the existing bridge.
+ * CloudStream-style settings: a search box, category rows or cards, detail pages with a back
+ * arrow, and an About block at the end of the landing page. All data still comes from
+ * [Snapshot.settings] and every action uses the existing bridge.
  */
 @Composable
 fun SettingsRoot(
@@ -77,9 +82,6 @@ fun SettingsRoot(
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var selectedKey by rememberSaveable { mutableStateOf("") }
-    var accessTick by remember { mutableIntStateOf(0) }
-    // Reading the tick forces StorageAccessRow to re-check the permission.
-    remember(accessTick) { Unit }
 
     val allRows = remember(state.settings) { state.settings.flatMap { it.rows } }
     val scope = SectionScope(
@@ -88,55 +90,42 @@ fun SettingsRoot(
         extraWide = extraWide,
         onStorage = onStorage,
         onGameFiles = onGameFiles,
-        onAccessChanged = { accessTick++ },
     )
-    val category = SettingsCategory.fromKey(selectedKey)
+    val reducedMotion = LocalReducedMotion.current
 
     Column(Modifier.fillMaxSize()) {
-        SettingsHeader(state)
-        Spacer(Modifier.height(12.dp))
         SearchField(query, onQuery = { query = it; selectedKey = "" })
         Spacer(Modifier.height(12.dp))
-        if (category == null) {
-            LandingPage(state, allRows, wide, extraWide, query, scope) { selectedKey = it }
-        } else {
-            DetailPage(category, allRows, query, scope) { selectedKey = "" }
-        }
-        SettingsFooter(state)
-    }
-}
-
-@Composable
-private fun SettingsHeader(state: Snapshot) {
-    Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.primaryContainer,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Avatar(state.account, 56.dp)
-            Column(Modifier.weight(1f)) {
-                Text(
-                    stringResource(R.string.settings_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-                Text(
-                    stringResource(
-                        R.string.settings_header_subtitle,
-                        state.config.profileName.ifBlank { state.config.name }
-                            .ifBlank { state.account.profile.orEmpty() },
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+        AnimatedContent(
+            targetState = selectedKey,
+            transitionSpec = {
+                if (reducedMotion) {
+                    fadeIn(tween(100)) togetherWith fadeOut(tween(90))
+                } else if (targetState.isNotEmpty()) {
+                    // Into a category: the detail page slides in from the right, the landing page leaves left.
+                    (slideInHorizontally(tween(HorizonMotion.MediumIn, easing = FastOutSlowInEasing)) { it / 16 } +
+                        fadeIn(tween(180))) togetherWith
+                        (slideOutHorizontally(tween(HorizonMotion.MediumOut, easing = FastOutSlowInEasing)) { -it / 16 } +
+                            fadeOut(tween(HorizonMotion.ShortOut)))
+                } else {
+                    // Back from a category: the same motion, reversed.
+                    (slideInHorizontally(tween(HorizonMotion.MediumIn, easing = FastOutSlowInEasing)) { -it / 16 } +
+                        fadeIn(tween(180))) togetherWith
+                        (slideOutHorizontally(tween(HorizonMotion.MediumOut, easing = FastOutSlowInEasing)) { it / 16 } +
+                            fadeOut(tween(HorizonMotion.ShortOut)))
+                }
+            },
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            label = "settings-page",
+        ) { key ->
+            val category = SettingsCategory.fromKey(key)
+            // Both branches fill the animated frame, so only the slide/fade plays, never a resize.
+            Box(Modifier.fillMaxSize()) {
+                if (category == null) {
+                    LandingPage(allRows, wide, extraWide, query, scope) { selectedKey = it }
+                } else {
+                    DetailPage(category, allRows, query, scope) { selectedKey = "" }
+                }
             }
         }
     }
@@ -163,8 +152,7 @@ private fun SearchField(query: String, onQuery: (String) -> Unit) {
 }
 
 @Composable
-private fun ColumnScope.LandingPage(
-    state: Snapshot,
+private fun LandingPage(
     allRows: List<SettingRow>,
     wide: Boolean,
     extraWide: Boolean,
@@ -176,74 +164,125 @@ private fun ColumnScope.LandingPage(
     val titleOf = SettingsCategory.entries.associateWith { stringResource(it.titleRes) }
     val subtitleOf = SettingsCategory.entries.associateWith { stringResource(it.subtitleRes) }
     val gallery = stringResource(R.string.settings_screenshots_title)
-    val columns = if (extraWide) 4 else if (wide) 2 else 1
+    val reducedMotion = LocalReducedMotion.current
 
-    if (q.isEmpty()) {
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(columns),
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            items(SettingsCategory.entries, key = { it.key }) { category ->
-                CategoryCard(
-                    category = category,
-                    title = titleOf.getValue(category),
-                    subtitle = subtitleOf.getValue(category),
-                    extraWide = extraWide,
-                    onClick = { onOpen(category.key) },
-                )
+    // The search box swaps the category list for the results in place: a short crossfade when
+    // crossing between the two, and no animation while the query keeps refining the results.
+    AnimatedContent(
+        targetState = q,
+        transitionSpec = {
+            when {
+                reducedMotion -> fadeIn(tween(100)) togetherWith fadeOut(tween(90))
+                initialState.isEmpty() || targetState.isEmpty() ->
+                    fadeIn(tween(HorizonMotion.ShortIn)) togetherWith fadeOut(tween(HorizonMotion.ShortOut))
+                else -> fadeIn(tween(0)) togetherWith fadeOut(tween(0))
             }
-        }
-        return
-    }
-
-    val matchedCategories = SettingsCategory.entries.filter { category ->
-        titleOf.getValue(category).contains(q, ignoreCase = true) ||
-            subtitleOf.getValue(category).contains(q, ignoreCase = true)
-    }
-    val matchedRows = SettingsCategory.ordered(allRows).filter { (_, row) ->
-        val title = if (row.id == "screenshots") gallery else row.title
-        title.contains(q, ignoreCase = true) || row.value.contains(q, ignoreCase = true)
-    }
-    LazyColumn(
-        modifier = Modifier.fillMaxWidth().weight(1f),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        matchedCategories.forEach { category ->
-            item(key = "result-${category.key}") {
-                CategoryCard(
-                    category = category,
-                    title = titleOf.getValue(category),
-                    subtitle = subtitleOf.getValue(category),
-                    extraWide = extraWide,
-                    onClick = { onOpen(category.key) },
-                )
+        },
+        modifier = Modifier.fillMaxSize(),
+        label = "settings-search",
+    ) { search ->
+        if (search.isEmpty()) {
+            // Compact windows get one short row per category; wide ones pair the cards in two columns.
+            if (wide) {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(SettingsCategory.entries, key = { it.key }) { category ->
+                        CategoryCard(
+                            category = category,
+                            title = titleOf.getValue(category),
+                            subtitle = subtitleOf.getValue(category),
+                            extraWide = extraWide,
+                            onClick = { onOpen(category.key) },
+                        )
+                    }
+                    item(key = "about", span = { GridItemSpan(maxLineSpan) }) {
+                        SettingsFooter(scope.state)
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SettingsCategory.entries.forEach { category ->
+                        item(key = category.key) {
+                            CategoryRow(
+                                category = category,
+                                title = titleOf.getValue(category),
+                                subtitle = subtitleOf.getValue(category),
+                                onClick = { onOpen(category.key) },
+                            )
+                        }
+                    }
+                    item(key = "about") { SettingsFooter(scope.state) }
+                }
             }
-        }
-        item {
-            Text(
-                stringResource(R.string.settings_results, q),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
-        if (matchedRows.isEmpty()) {
-            item { Text(stringResource(R.string.settings_no_results), style = MaterialTheme.typography.bodyMedium) }
         } else {
-            item {
-                SettingsRowList(
-                    rows = matchedRows.map { it.second },
-                    state = state,
-                    actions = scope.actions,
-                    extraWide = scope.extraWide,
-                    onStorage = scope.onStorage,
-                    onGameFiles = scope.onGameFiles,
-                )
+            val matchedCategories = SettingsCategory.entries.filter { category ->
+                titleOf.getValue(category).contains(search, ignoreCase = true) ||
+                    subtitleOf.getValue(category).contains(search, ignoreCase = true)
+            }
+            val matchedRows = SettingsCategory.ordered(allRows).filter { (_, row) ->
+                val title = if (row.id == "screenshots") gallery else row.title
+                title.contains(search, ignoreCase = true) || row.value.contains(search, ignoreCase = true)
+            }
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                matchedCategories.forEach { category ->
+                    item(key = "result-${category.key}") {
+                        CategoryCard(
+                            category = category,
+                            title = titleOf.getValue(category),
+                            subtitle = subtitleOf.getValue(category),
+                            extraWide = extraWide,
+                            onClick = { onOpen(category.key) },
+                        )
+                    }
+                }
+                item(key = "results-title") {
+                    Text(
+                        stringResource(R.string.settings_results, search),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                if (matchedRows.isEmpty()) {
+                    item(key = "no-results") {
+                        Text(stringResource(R.string.settings_no_results), style = MaterialTheme.typography.bodyMedium)
+                    }
+                } else {
+                    // Group the matches under their category so a row never appears without context.
+                    matchedRows.groupBy({ it.first }, { it.second }).forEach { (category, rows) ->
+                        item(key = "rows-${category.key}") {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    titleOf.getValue(category),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(start = 4.dp),
+                                )
+                                SettingsRowList(
+                                    rows = rows,
+                                    state = scope.state,
+                                    actions = scope.actions,
+                                    extraWide = scope.extraWide,
+                                    onStorage = scope.onStorage,
+                                    onGameFiles = scope.onGameFiles,
+                                )
+                            }
+                        }
+                    }
+                }
+                item(key = "search-spacer") { Spacer(Modifier.height(8.dp)) }
             }
         }
-        item { Spacer(Modifier.height(8.dp)) }
     }
 }
 
@@ -293,8 +332,62 @@ private fun CategoryCard(
     }
 }
 
+/** One category on a compact window: icon tile, title, subtitle and a chevron. */
 @Composable
-private fun ColumnScope.DetailPage(
+private fun CategoryRow(
+    category: SettingsCategory,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.size(40.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        category.icon,
+                        null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null)
+        }
+    }
+}
+
+@Composable
+private fun DetailPage(
     category: SettingsCategory,
     allRows: List<SettingRow>,
     query: String,
@@ -310,53 +403,50 @@ private fun ColumnScope.DetailPage(
             rowTitle.contains(q, ignoreCase = true) || row.value.contains(q, ignoreCase = true)
         }
     }
+    // Storage, Mods and Accounts always show their access row, hint or shortcut.
+    val hasSectionContent = when (category) {
+        SettingsCategory.Storage, SettingsCategory.Mods, SettingsCategory.Accounts -> true
+        else -> rows.isNotEmpty()
+    }
     Column(Modifier.fillMaxSize()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.settings_back))
-            }
-            Text(
-                stringResource(R.string.settings_breadcrumb, title),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Text(
-            stringResource(category.subtitleRes),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        HorizonTopBar(
+            title = title,
+            subtitle = stringResource(category.subtitleRes),
+            leading = {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.settings_back))
+                }
+            },
         )
         Spacer(Modifier.height(12.dp))
         LazyColumn(
             modifier = Modifier.fillMaxWidth().weight(1f),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            item {
-                when (category) {
-                    SettingsCategory.General -> GeneralSection(rows, scope)
-                    SettingsCategory.Graphics -> GraphicsSection(rows, scope)
-                    SettingsCategory.Display -> DisplaySection(rows, scope)
-                    SettingsCategory.Appearance -> AppearanceSection(rows, scope)
-                    SettingsCategory.Storage -> StorageSection(rows, scope)
-                    SettingsCategory.Mods -> ModsSection(rows, scope)
-                    SettingsCategory.Accounts -> AccountsSection(rows, scope)
-                    SettingsCategory.Diagnostics -> DiagnosticsSection(rows, scope)
+            if (hasSectionContent) {
+                item(key = "section") { CategorySection(category, rows, scope) }
+            } else {
+                item(key = "empty") {
+                    HorizonEmptyState(
+                        icon = category.icon,
+                        title = stringResource(
+                            if (q.isEmpty()) R.string.settings_no_rows else R.string.settings_no_results,
+                        ),
+                    )
                 }
             }
         }
     }
 }
 
+/** Build information at the end of the landing page, not pinned over the content. */
 @Composable
 private fun SettingsFooter(state: Snapshot) {
     val unknown = stringResource(R.string.settings_unknown)
     val abi = state.buildAbi.ifBlank { Build.SUPPORTED_ABIS.firstOrNull() ?: unknown }
     Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
         androidx.compose.material3.HorizontalDivider()
-        Spacer(Modifier.height(8.dp))
+        HorizonSectionHeader(stringResource(R.string.settings_about))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 FooterLine(stringResource(R.string.settings_footer_version), state.version.ifBlank { unknown })

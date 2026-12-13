@@ -1,6 +1,9 @@
 package dev.horizon.android.launcher
 
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,9 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -24,15 +25,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.horizon.android.R
 
 /**
  * The native-mods section of the Mods page. A `.hmod` may carry content only,
@@ -46,8 +49,15 @@ import androidx.compose.ui.unit.dp
 fun NativeModsSection(native: NativeMods, actions: LauncherActions) {
     var rejectedDismissed by remember { mutableStateOf(false) }
     var detailsMod by remember { mutableStateOf<NativeMod?>(null) }
+    var removeMod by remember { mutableStateOf<NativeMod?>(null) }
 
     val current = native.current
+    val reduced = LocalReducedMotion.current
+    // Keep the last rejected mod so the banner's exit fade has content to draw.
+    val shownRejected = remember { mutableStateOf<NativeCurrent?>(null) }
+    LaunchedEffect(current, rejectedDismissed) {
+        current?.takeIf { it.rejected && !rejectedDismissed }?.let { shownRejected.value = it }
+    }
 
     Card(
         shape = RoundedCornerShape(24.dp),
@@ -56,7 +66,7 @@ fun NativeModsSection(native: NativeMods, actions: LauncherActions) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Native source bundles",
+                    stringResource(R.string.mods_title),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
@@ -64,73 +74,47 @@ fun NativeModsSection(native: NativeMods, actions: LauncherActions) {
                 FilledTonalButton(onClick = actions.importNative) {
                     Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Import")
+                    Text(stringResource(R.string.mods_import))
                 }
             }
-            current?.takeIf { it.rejected && !rejectedDismissed }?.let {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Rounded.Warning,
-                        null,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
+            AnimatedVisibility(
+                visible = current?.rejected == true && !rejectedDismissed,
+                enter = fadeIn(tween(if (reduced) 100 else HorizonMotion.ShortIn)),
+                exit = fadeOut(tween(if (reduced) 90 else HorizonMotion.ShortOut)),
+            ) {
+                shownRejected.value?.let {
                     val reason = it.rejectReason?.takeIf { text -> text.isNotBlank() }
-                    Text(
-                        reason ?: "A modded build was set aside after crashing before its first frame. Playing the stock game. See docs/android-native-mods.md.",
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.weight(1f),
+                    HorizonErrorBanner(
+                        message = reason ?: stringResource(R.string.mods_rejected_default),
+                        dismiss = { rejectedDismissed = true },
                     )
-                    IconButton(onClick = { rejectedDismissed = true }) {
-                        Icon(Icons.Rounded.Clear, "Dismiss")
-                    }
                 }
             }
             if (native.mods.isEmpty()) {
                 Text(
-                    "Import .hmod or legacy .hnmod source bundles here. Android validates and stores native source, but does not compile or run it. See docs/android-native-mods.md.",
+                    stringResource(R.string.mods_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                native.mods.forEach { mod ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(
-                            Modifier
-                                .weight(1f)
-                                .combinedClickable(
-                                    onClick = { },
-                                    onLongClick = { detailsMod = mod },
-                                ),
-                        ) {
-                            Text(
-                                mod.name,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            Text(
-                                "${mod.version} · ${formatSize(mod.size)} · long-press for details",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.outline,
-                            )
-                            Text(
-                                stateText(mod),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (mod.state == "rejected") {
-                                    MaterialTheme.colorScheme.error
-                                } else if (mod.state == "selected") {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.outline
-                                },
-                            )
-                        }
-                        Spacer(Modifier.width(4.dp))
-                        IconButton(onClick = { actions.removeNative(mod.id) }) {
-                            Icon(Icons.Rounded.DeleteOutline, "Remove", tint = MaterialTheme.colorScheme.error)
-                        }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    native.mods.forEach { mod ->
+                        val state = stateText(mod)
+                        val supporting = "${mod.version} · ${formatSize(mod.size)} · $state"
+                        HorizonListRow(
+                            title = mod.name,
+                            supporting = supporting,
+                            trailing = {
+                                IconButton(onClick = { removeMod = mod }) {
+                                    Icon(
+                                        Icons.Rounded.DeleteOutline,
+                                        stringResource(R.string.mods_remove),
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            },
+                            onClick = { detailsMod = mod },
+                        )
                     }
                 }
             }
@@ -139,13 +123,36 @@ fun NativeModsSection(native: NativeMods, actions: LauncherActions) {
     detailsMod?.let { mod ->
         AlertDialog(
             onDismissRequest = { detailsMod = null },
-            title = { Text("Native source bundle") },
+            title = { Text(stringResource(R.string.mods_details_title)) },
             text = {
                 Text(
-                    "id: ${mod.id}\nversion: ${mod.version}\n\nThis source bundle is not compiled or run on Android.",
+                    stringResource(R.string.mods_details_body, mod.id, mod.version),
                 )
             },
-            confirmButton = { TextButton(onClick = { detailsMod = null }) { Text("Close") } },
+            confirmButton = {
+                TextButton(onClick = { detailsMod = null }) { Text(stringResource(R.string.mods_close)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { removeMod = mod; detailsMod = null }) {
+                    Text(stringResource(R.string.mods_remove), color = MaterialTheme.colorScheme.error)
+                }
+            },
+        )
+    }
+    removeMod?.let { mod ->
+        var removeError by remember(mod) { mutableStateOf<String?>(null) }
+        HorizonConfirmDialog(
+            title = stringResource(R.string.mods_remove_title),
+            body = stringResource(R.string.mods_remove_body, mod.name) +
+                (removeError?.let { "\n\n$it" } ?: ""),
+            confirmLabel = stringResource(R.string.mods_remove),
+            dismissLabel = stringResource(R.string.mods_cancel),
+            destructive = true,
+            onConfirm = {
+                val reply = act("native_remove", mod.id)
+                if (reply.error == null) removeMod = null else removeError = reply.error
+            },
+            onDismiss = { removeMod = null },
         )
     }
 }
@@ -156,9 +163,12 @@ private fun formatSize(bytes: Long): String = when {
     else -> "$bytes B"
 }
 
-private fun stateText(mod: NativeMod): String = when {
-    mod.state == "rejected" -> "Source bundle · related build set aside"
-    mod.state == "invalid" -> "Invalid source bundle"
-    mod.state == "selected" -> "Source bundle · separate library selected"
-    else -> "Imported source · not runnable on Android"
-}
+@Composable
+private fun stateText(mod: NativeMod): String = stringResource(
+    when {
+        mod.state == "rejected" -> R.string.mods_state_rejected
+        mod.state == "invalid" -> R.string.mods_state_invalid
+        mod.state == "selected" -> R.string.mods_state_selected
+        else -> R.string.mods_state_imported
+    },
+)
