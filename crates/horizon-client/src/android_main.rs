@@ -30,11 +30,11 @@ pub(crate) mod wardrobe;
 // These files are formatted in the launcher's separate Rust 2021 workspace.
 #[rustfmt::skip]
 #[allow(dead_code)]
-#[path = "../../../launcher/src/account.rs"]
+#[path = "../../../packaging/android/test-support/launcher-logic/src/account.rs"]
 mod account;
 #[rustfmt::skip]
 #[allow(dead_code)]
-#[path = "../../../launcher/src/browser.rs"]
+#[path = "../../../packaging/android/test-support/launcher-logic/src/browser.rs"]
 mod browser;
 #[path = "android/dns.rs"]
 mod android_dns;
@@ -75,7 +75,7 @@ mod instances;
 // and deletion. The Android world manager adds only its UI and launch request.
 #[rustfmt::skip]
 #[allow(dead_code)]
-#[path = "../../../launcher/src/worlds.rs"]
+#[path = "../../../packaging/android/test-support/launcher-logic/src/worlds.rs"]
 mod worlds;
 // Named `android_minecraft_import` so the library's `minecraft_import` (re-exported below) is
 // what `horizon_client::minecraft_import` reaches from the shared gameplay source.
@@ -99,13 +99,13 @@ mod performance_presets;
 mod platform;
 #[rustfmt::skip]
 #[allow(dead_code)]
-#[path = "../../../launcher/src/proxy.rs"]
+#[path = "../../../packaging/android/test-support/launcher-logic/src/proxy.rs"]
 mod proxy;
 // The desktop launcher's servers.dat model: vanilla NBT, pictures and the fields the launcher
 // does not use. The Android Server Manager adds its UI, favorites and groups.
 #[rustfmt::skip]
 #[allow(dead_code)]
-#[path = "../../../launcher/src/server_list.rs"]
+#[path = "../../../packaging/android/test-support/launcher-logic/src/server_list.rs"]
 mod server_list;
 #[path = "android/screenshots.rs"]
 mod screenshots;
@@ -126,7 +126,7 @@ mod touch_layouts;
 // Android-only JNI glue; this module also shadows the library's `skins` glob export.
 #[rustfmt::skip]
 #[allow(dead_code, hidden_glob_reexports)]
-#[path = "../../../launcher/src/skins.rs"]
+#[path = "../../../packaging/android/test-support/launcher-logic/src/skins.rs"]
 mod skins;
 // Upstream split the gameplay library into horizon-client-lib; the shared
 // gameplay source compiled here still uses the old crate-root paths.
@@ -135,15 +135,15 @@ pub mod mod_api;
 pub use horizon_client_dep::*;
 #[rustfmt::skip]
 #[allow(dead_code)]
-#[path = "../../../launcher/src/i18n.rs"]
+#[path = "../../../packaging/android/test-support/launcher-logic/src/i18n.rs"]
 mod i18n;
 #[rustfmt::skip]
 #[allow(dead_code)]
-#[path = "../../../launcher/src/native_fit.rs"]
+#[path = "../../../packaging/android/test-support/launcher-logic/src/native_fit.rs"]
 mod native_fit;
 #[rustfmt::skip]
 #[allow(dead_code)]
-#[path = "../../../launcher/src/native_status.rs"]
+#[path = "../../../packaging/android/test-support/launcher-logic/src/native_status.rs"]
 mod native_status;
 // TODO(keep-consistency): the shared native-mod browser reads Nightly build records and GitHub
 // origins when it says whether a native mod fits. Android has no native mod builder and neither

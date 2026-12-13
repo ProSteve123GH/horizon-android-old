@@ -31,7 +31,7 @@ RUST = r'''
 #![allow(dead_code)]
 #[path = "../../../../crates/horizon-client/src/android/servers.rs"]
 mod servers;
-#[path = "../../../../launcher/src/server_list.rs"]
+#[path = "../../../../packaging/android/test-support/launcher-logic/src/server_list.rs"]
 mod server_list;
 
 use base64::Engine;

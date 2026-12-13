@@ -64,8 +64,8 @@ enum class SettingsCategory(
     Mods(
         "mods",
         Icons.Rounded.Extension,
-        R.string.category_mods_title,
-        R.string.category_mods_subtitle,
+        R.string.settings_category_mods_title,
+        R.string.settings_category_mods_subtitle,
         emptySet(),
     ),
     Accounts(
@@ -83,8 +83,16 @@ enum class SettingsCategory(
         setOf("gpu_profile", "record_performance", "export_diagnostics", "export_performance", "logs"),
     );
 
-    /** Rows from the flat snapshot that belong to this category, in bridge order. */
-    fun rows(all: List<SettingRow>): List<SettingRow> = all.filter { it.id in rowIds }
+    /**
+     * Rows from the flat snapshot that belong to this category, in bridge order. General also
+     * carries the native rows no category maps yet, so they stay reachable outside search.
+     */
+    fun rows(all: List<SettingRow>): List<SettingRow> =
+        if (this == General) {
+            all.filter { row -> row.id in rowIds || SettingsCategory.entries.none { row.id in it.rowIds } }
+        } else {
+            all.filter { it.id in rowIds }
+        }
 
     companion object {
         fun fromKey(key: String?): SettingsCategory? = entries.firstOrNull { it.key == key }

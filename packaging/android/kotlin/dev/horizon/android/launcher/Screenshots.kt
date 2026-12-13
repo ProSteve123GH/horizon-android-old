@@ -8,6 +8,11 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.LruCache
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -80,6 +85,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
@@ -87,6 +94,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.horizon.android.NativeBridge
+import dev.horizon.android.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -154,6 +162,7 @@ object Screenshots {
 @Composable
 fun ScreenshotGallery(activeInstance: String) {
     val context = LocalContext.current
+    val reduced = LocalReducedMotion.current
     val scope = rememberCoroutineScope()
     var order by rememberSaveable { mutableStateOf(ScreenshotOrder.Newest) }
     var grouped by rememberSaveable { mutableStateOf(true) }
@@ -162,6 +171,7 @@ fun ScreenshotGallery(activeInstance: String) {
     var state by remember { mutableStateOf<ScreenshotGalleryState?>(null) }
     var preview by remember { mutableStateOf<ScreenshotItem?>(null) }
     var deleting by remember { mutableStateOf<ScreenshotItem?>(null) }
+    var actionError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(order, refresh) {
         loading = true
@@ -177,35 +187,44 @@ fun ScreenshotGallery(activeInstance: String) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    when (items.size) {
-                        0 -> "No screenshots"
-                        1 -> "1 screenshot"
-                        else -> "${items.size} screenshots"
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    if (profiles.size > 1) "${profiles.size} instances" else activeInstance,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Text(
+                pluralStringResource(R.plurals.shots_count, items.size, items.size),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             if (loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                activeInstance,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
             if (profiles.size > 1) {
+                Text(
+                    pluralStringResource(R.plurals.shots_instances, profiles.size, profiles.size),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 FilterChip(
                     selected = grouped,
                     onClick = { grouped = !grouped },
-                    label = { Text("Group") },
+                    label = { Text(stringResource(R.string.shots_group)) },
                     leadingIcon = { Icon(Icons.Rounded.Workspaces, null, Modifier.size(18.dp)) },
                 )
             }
             IconButton(onClick = { refresh++ }) {
-                Icon(Icons.Rounded.Refresh, "Refresh screenshots")
+                Icon(Icons.Rounded.Refresh, stringResource(R.string.shots_refresh))
             }
         }
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 4.dp)) {
@@ -219,18 +238,45 @@ fun ScreenshotGallery(activeInstance: String) {
             }
         }
         Spacer(Modifier.height(8.dp))
-        when {
-            state?.error != null -> GalleryError(state!!.error.orEmpty()) { refresh++ }
-            items.isEmpty() && loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+        actionError?.let { message ->
+            HorizonErrorBanner(message, dismiss = { actionError = null })
+            Spacer(Modifier.height(8.dp))
+        }
+        // Loading, empty, error and grid are one region: fading between them keeps the page
+        // from snapping while a load or a refresh lands.
+        val region = when {
+            state?.error != null -> "error"
+            items.isEmpty() && loading -> "loading"
+            items.isEmpty() -> "empty"
+            else -> "grid"
+        }
+        AnimatedContent(
+            targetState = region,
+            transitionSpec = {
+                if (reduced) {
+                    fadeIn(tween(100)) togetherWith fadeOut(tween(90))
+                } else {
+                    fadeIn(tween(HorizonMotion.ShortIn)) togetherWith
+                        fadeOut(tween(HorizonMotion.ShortOut))
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+            label = "galleryState",
+        ) { shown ->
+            // Same-size branches keep the region steady while the state crossfades.
+            Box(Modifier.fillMaxSize()) {
+                when (shown) {
+                    "error" -> GalleryError(state?.error.orEmpty()) { refresh++ }
+                    "loading" -> HorizonLoading()
+                    "empty" -> EmptyGallery(activeInstance)
+                    else -> ScreenshotGrid(
+                        screenshots = items,
+                        grouped = grouped && profiles.size > 1,
+                        onOpen = { preview = it },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
-            items.isEmpty() -> EmptyGallery(activeInstance)
-            else -> ScreenshotGrid(
-                screenshots = items,
-                grouped = grouped && profiles.size > 1,
-                onOpen = { preview = it },
-                modifier = Modifier.fillMaxSize(),
-            )
         }
     }
 
@@ -250,9 +296,14 @@ fun ScreenshotGallery(activeInstance: String) {
                 deleting = null
                 scope.launch {
                     val reply = act("screenshot_delete", item.id)
-                    if (reply.error != null) {
+                    val failure = reply.error
+                    if (failure != null) {
+                        actionError = failure
+                        // The preview may still cover the gallery, so the error also shows as a toast.
+                        Toast.makeText(context, failure, Toast.LENGTH_LONG).show()
                         refresh++
                     } else {
+                        actionError = null
                         preview = null
                         refresh++
                     }
@@ -272,41 +323,25 @@ private fun GalleryError(message: String, retry: () -> Unit) {
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(message, style = MaterialTheme.typography.bodyMedium)
-            OutlinedButton(onClick = retry) { Text("Try again") }
+            OutlinedButton(onClick = retry) { Text(stringResource(R.string.shots_try_again)) }
         }
     }
 }
 
 @Composable
 private fun EmptyGallery(activeInstance: String) {
-    Column(
-        Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(
-            Icons.Rounded.PhotoLibrary,
-            null,
-            Modifier.size(56.dp),
-            tint = MaterialTheme.colorScheme.primary,
-        )
-        Spacer(Modifier.height(16.dp))
-        Text(
-            "No screenshots yet",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Press F2 while playing to save a screenshot. It stays in the active instance and appears here automatically.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            activeInstance,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        HorizonEmptyState(
+            icon = Icons.Rounded.PhotoLibrary,
+            title = stringResource(R.string.shots_empty_title),
+            body = stringResource(R.string.shots_empty_body),
+            action = {
+                Text(
+                    activeInstance,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            },
         )
     }
 }
@@ -319,6 +354,7 @@ private fun ScreenshotGrid(
     onOpen: (ScreenshotItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val reduced = LocalReducedMotion.current
     LazyVerticalGrid(
         columns = GridCells.Adaptive(132.dp),
         modifier = modifier,
@@ -344,12 +380,23 @@ private fun ScreenshotGrid(
                     )
                 }
                 items(group, key = { it.id }) { item ->
-                    ScreenshotTile(item, showInstance = false, onClick = { onOpen(item) })
+                    ScreenshotTile(
+                        item,
+                        showInstance = false,
+                        onClick = { onOpen(item) },
+                        // The gallery ID is the stable key, so new or deleted shots slide.
+                        modifier = if (reduced) Modifier else Modifier.animateItem(),
+                    )
                 }
             }
         } else {
             items(screenshots, key = { it.id }) { item ->
-                ScreenshotTile(item, showInstance = true, onClick = { onOpen(item) })
+                ScreenshotTile(
+                    item,
+                    showInstance = true,
+                    onClick = { onOpen(item) },
+                    modifier = if (reduced) Modifier else Modifier.animateItem(),
+                )
             }
         }
     }
@@ -361,9 +408,11 @@ private fun ScreenshotTile(
     item: ScreenshotItem,
     showInstance: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Card(
         onClick = onClick,
+        modifier = modifier,
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
@@ -423,7 +472,7 @@ private fun ScreenshotThumbnail(item: ScreenshotItem, modifier: Modifier = Modif
         if (image != null) {
             Image(
                 bitmap = image!!,
-                contentDescription = item.name,
+                contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -490,12 +539,6 @@ private fun ScreenshotPreview(
                     modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter),
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(
-                            item.name,
-                            style = MaterialTheme.typography.titleSmall,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                         Text(
                             listOfNotNull(
                                 item.width?.let { width -> item.height?.let { height -> "$width × $height" } },

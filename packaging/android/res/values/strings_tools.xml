@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Game files, touch editor, screenshots and appearance strings of the Compose launcher.
+     Keys are prefixed files_, game_files_, touch_, shots_ or appearance_. -->
+<resources>
+    <!-- Game files browser -->
+    <string name="files_root_shared">Internal storage</string>
+    <string name="files_root_private">Private storage</string>
+    <string name="files_new_folder">New folder</string>
+    <string name="files_new_folder_title">New folder</string>
+    <string name="files_paste">Paste</string>
+    <string name="files_show_hidden">Show hidden files</string>
+    <string name="files_copy">Copy</string>
+    <string name="files_cut">Cut</string>
+    <string name="files_rename">Rename</string>
+    <string name="files_rename_title">Rename</string>
+    <string name="files_edit_text">Edit text</string>
+    <string name="files_delete">Delete</string>
+    <string name="files_cancel">Cancel</string>
+    <string name="files_save">Save</string>
+    <string name="files_name_exists">An item with that name already exists here</string>
+    <string name="files_paste_failed">Could not paste that item</string>
+    <string name="files_paste_into_self">Cannot paste a folder into itself</string>
+    <string name="files_name_in_use">That name is already in use</string>
+    <string name="files_rename_failed">Could not rename</string>
+    <string name="files_create_failed">Could not create that folder</string>
+    <string name="files_delete_failed">Could not delete %1$s</string>
+    <string name="files_delete_title">Delete %1$s?</string>
+    <string name="files_delete_body">This removes the file or folder from this phone. It cannot be undone.</string>
+    <string name="files_edit_title">Edit %1$s</string>
+    <string name="files_actions">Actions for %1$s</string>
+    <string name="files_cannot_open">This file type cannot be opened here</string>
+    <string name="files_no_app">No app can open that file</string>
+    <string name="files_read_failed">Could not read that file</string>
+    <string name="files_invalid_name">Use one name without path separators, and not . or ..</string>
+    <string name="game_files_loading">Loading files…</string>
+
+    <!-- Touch layout editor -->
+    <string name="touch_edit_layout">Edit layout</string>
+    <string name="touch_edit_named">Edit %1$s</string>
+    <string name="touch_mode_crosshair">Crosshair</string>
+    <string name="touch_mode_tap">Tap</string>
+    <string name="touch_mode_dpad">D-pad</string>
+    <string name="touch_mode_line">%1$s mode · drag a button to move it</string>
+    <string name="touch_drag_hint">Drag a button to select and move it.</string>
+    <string name="touch_select_control">Select a control</string>
+    <string name="touch_selected">Selected: %1$s</string>
+    <string name="touch_move_left">Move left</string>
+    <string name="touch_move_right">Move right</string>
+    <string name="touch_move_up">Move up</string>
+    <string name="touch_move_down">Move down</string>
+    <string name="touch_save_layout">Save layout</string>
+    <string name="touch_toggle_visibility">Toggle visibility</string>
+    <string name="touch_custom_keys_note">Custom keys keep their own placements; edit those in the game\'s Controls menu.</string>
+    <string name="touch_saved">Saved %1$s.</string>
+    <string name="touch_profile_missing">That layout profile is no longer available</string>
+    <string name="touch_close">Close</string>
+    <string name="touch_discard_title">Discard changes?</string>
+    <string name="touch_discard_body">This layout has unsaved changes. Closing now loses them.</string>
+    <string name="touch_discard_confirm">Discard</string>
+    <string name="touch_keep_editing">Keep editing</string>
+
+    <!-- Screenshot gallery -->
+    <plurals name="shots_count">
+        <item quantity="one">%1$d screenshot</item>
+        <item quantity="other">%1$d screenshots</item>
+    </plurals>
+    <plurals name="shots_instances">
+        <item quantity="one">%1$d instance</item>
+        <item quantity="other">%1$d instances</item>
+    </plurals>
+    <string name="shots_group">Group</string>
+    <string name="shots_refresh">Refresh screenshots</string>
+    <string name="shots_try_again">Try again</string>
+    <string name="shots_empty_title">No screenshots yet</string>
+    <string name="shots_empty_body">Take a screenshot while playing (F2 with a keyboard). It stays in the active instance and appears here.</string>
+
+    <!-- Launcher appearance -->
+    <string name="appearance_title">Launcher appearance</string>
+    <string name="appearance_theme">Theme</string>
+</resources>

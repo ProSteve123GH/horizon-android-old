@@ -229,6 +229,7 @@ impl Game<'_> {
         self.poll_repro(event_loop);
         self.poll_profile();
         self.advance_agent();
+        self.advance_player_navigation();
         for request in self.ui_wait.ready() {
             self.answer(request, event_loop);
         }

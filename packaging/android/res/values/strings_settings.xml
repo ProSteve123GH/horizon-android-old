@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings, account and storage strings of the Compose launcher (Material 3 settings redesign).
+     Keys are prefixed settings_, account_ or storage_. -->
+<resources>
+    <!-- Settings landing page -->
+    <string name="settings_about">About</string>
+
+    <!-- Category naming -->
+    <string name="settings_category_mods_title">Mods</string>
+    <string name="settings_category_mods_subtitle">Content mods, resource packs and shader packs</string>
+    <string name="settings_mods_tabs_hint">Install and manage mods, resource packs and shader packs from the Mods, Resource packs and Shader packs tabs.</string>
+
+    <!-- Import dialogs -->
+    <string name="settings_import_title">Importing</string>
+    <string name="settings_import_reading">Reading the selected file…</string>
+    <string name="settings_import_conflict_title">File already exists</string>
+    <string name="settings_import_conflict_body">%1$s already exists.</string>
+    <string name="settings_import_keep_both">Keep both</string>
+    <string name="settings_import_replace">Replace</string>
+
+    <!-- Remove dialogs -->
+    <string name="settings_remove_addon_title">Remove add-on?</string>
+    <string name="settings_remove_addon_body">Deletes only %1$s from this profile. This cannot be undone.</string>
+    <string name="settings_remove_native_title">Remove native source bundle?</string>
+    <string name="settings_remove_native_body">Deletes %1$s and, when present, its matching content mirror from this profile. This cannot be undone.</string>
+    <string name="settings_remove_confirm">Remove</string>
+    <string name="settings_cancel">Cancel</string>
+
+    <!-- Account sheet -->
+    <string name="account_offline_label">Offline: %1$s</string>
+    <string name="account_player_default">Player</string>
+    <string name="account_sign_out_title">Sign out?</string>
+    <string name="account_sign_out_body">Sign out of %1$s? You can sign in again at any time. Your worlds stay where they are.</string>
+    <string name="account_sign_out_offline_body">The offline name is cleared. Your worlds stay where they are.</string>
+    <string name="account_sign_out">Log out</string>
+    <string name="account_back_to_sign_in">Back to Microsoft or offline sign-in</string>
+    <string name="account_code_heading">Enter this code on the Microsoft page</string>
+
+    <!-- Storage -->
+    <string name="storage_all_files_access">All files access</string>
+    <string name="storage_shared_storage">Shared storage</string>
+    <string name="storage_app_storage">App storage</string>
+    <string name="storage_app_storage_detail">%1$s — private to Horizon; Android file managers cannot open these files.</string>
+    <string name="storage_prompt_title">Move game files to shared storage?</string>
+    <string name="storage_prompt_body">Horizon can keep worlds, mods, packs, shaders, options and shareable reports in %1$s, so any file manager can open them directly.</string>
+    <string name="storage_prompt_grant">Grant access and move</string>
+    <string name="storage_prompt_not_now">Not now</string>
+</resources>

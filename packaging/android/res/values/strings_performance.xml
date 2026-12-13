@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Performance presets strings of the Compose launcher. Keys are prefixed performance_. -->
+<resources>
+    <string name="performance_presets_title">Performance presets</string>
+</resources>

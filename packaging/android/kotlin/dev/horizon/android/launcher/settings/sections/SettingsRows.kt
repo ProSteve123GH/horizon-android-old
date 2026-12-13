@@ -1,5 +1,10 @@
 package dev.horizon.android.launcher.settings.sections
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,6 +49,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -52,9 +61,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.horizon.android.R
-import dev.horizon.android.launcher.HorizonSwitch
+import dev.horizon.android.launcher.HorizonMotion
+import dev.horizon.android.launcher.HorizonSwitchRow
 import dev.horizon.android.launcher.LauncherActions
+import dev.horizon.android.launcher.LocalReducedMotion
 import dev.horizon.android.launcher.SettingRow
 import dev.horizon.android.launcher.Snapshot
 import dev.horizon.android.launcher.act
@@ -109,47 +122,62 @@ fun SettingsRowList(
     Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp)) {
         leadingContent()
         rows.forEachIndexed { i, row ->
-            Surface(
-                shape = connectedShape(i, rows.size, outer = 24),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                onClick = { onRowClick(row, state, actions, onStorage, onGameFiles, serverHint, nameHint) },
-            ) {
-                ListItem(
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.heightIn(min = if (extraWide) 72.dp else 56.dp),
-                    leadingContent = {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            modifier = Modifier.size(if (extraWide) 48.dp else 40.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    rowIcon(row.id),
-                                    null,
-                                    modifier = Modifier.size(if (extraWide) 26.dp else 24.dp),
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                )
+            val shape = connectedShape(i, rows.size, outer = 24)
+            if (row.kind == "switch") {
+                // The whole row toggles and the switch only reports the state, so TalkBack reads
+                // one labelled control instead of a bare switch next to a text.
+                Surface(
+                    shape = shape,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    HorizonSwitchRow(
+                        title = displayTitle(row),
+                        supporting = row.value.takeIf { it.isNotBlank() },
+                        checked = row.on,
+                        onCheckedChange = { act("toggle", row.id) },
+                    )
+                }
+            } else {
+                Surface(
+                    shape = shape,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    onClick = { onRowClick(row, state, actions, onStorage, onGameFiles, serverHint, nameHint) },
+                ) {
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        modifier = Modifier.heightIn(min = if (extraWide) 72.dp else 56.dp),
+                        leadingContent = {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier.size(if (extraWide) 48.dp else 40.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        rowIcon(row.id),
+                                        null,
+                                        modifier = Modifier.size(if (extraWide) 26.dp else 24.dp),
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    )
+                                }
                             }
-                        }
-                    },
-                    headlineContent = {
-                        Text(
-                            displayTitle(row),
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    supportingContent = { Text(row.value, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                    trailingContent = {
-                        when (row.kind) {
-                            "switch" -> HorizonSwitch(checked = row.on, onCheckedChange = { act("toggle", row.id) })
-                            "choice" -> Icon(Icons.Rounded.UnfoldMore, null)
-                            else -> Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null)
-                        }
-                    },
-                )
+                        },
+                        headlineContent = {
+                            Text(
+                                displayTitle(row),
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        supportingContent = { Text(row.value, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                        trailingContent = {
+                            if (row.kind == "choice") Icon(Icons.Rounded.UnfoldMore, null)
+                            else Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null)
+                        },
+                    )
+                }
             }
         }
     }
@@ -195,12 +223,14 @@ private fun onRowClick(
 
 /** Storage access status with a shortcut back to the system all-files page. */
 @Composable
-fun StorageAccessRow(extraWide: Boolean, onChanged: () -> Unit) {
+fun StorageAccessRow(extraWide: Boolean) {
     val context = LocalContext.current
-    val granted = hasAllFilesAccess(context)
-    val label = stringResource(
-        if (granted) R.string.settings_storage_granted else R.string.settings_storage_revoked,
-    )
+    // Re-read on every resume: the user grants access in Android settings and comes back.
+    var granted by remember { mutableStateOf(hasAllFilesAccess(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        granted = hasAllFilesAccess(context)
+    }
+    val reducedMotion = LocalReducedMotion.current
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.secondaryContainer,
@@ -217,16 +247,26 @@ fun StorageAccessRow(extraWide: Boolean, onChanged: () -> Unit) {
             )
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.settings_storage_manage), fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
-                Text(
-                    label,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
+                Text(stringResource(R.string.storage_all_files_access), fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                AnimatedContent(
+                    targetState = granted,
+                    transitionSpec = {
+                        if (reducedMotion) fadeIn(tween(100)) togetherWith fadeOut(tween(90))
+                        else fadeIn(tween(HorizonMotion.ShortIn)) togetherWith fadeOut(tween(HorizonMotion.ShortOut))
+                    },
+                    label = "storage-access",
+                ) { hasAccess ->
+                    Text(
+                        stringResource(
+                            if (hasAccess) R.string.settings_storage_granted else R.string.settings_storage_revoked,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
             }
             androidx.compose.material3.TextButton(onClick = {
                 openAllFilesSettings(context)
-                onChanged()
             }) { Text(stringResource(R.string.settings_storage_open)) }
         }
     }

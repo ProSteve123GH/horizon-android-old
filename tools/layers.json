@@ -7,7 +7,6 @@
   },
   "workspaces": [
     "Cargo.toml",
-    "launcher/Cargo.toml",
     "crates/horizon-telemetry-server/Cargo.toml",
     "crates/horizon-mod-registry/Cargo.toml"
   ],
@@ -56,7 +55,6 @@
     "horizon-discord": "horizon",
     "horizon-friends": "horizon",
     "horizon-heartbeat": "horizon",
-    "horizon-launcher": "horizon",
     "horizon-mod-registry": "horizon",
     "horizon-official": "horizon",
     "horizon-official-servers": "horizon",

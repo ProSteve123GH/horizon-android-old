@@ -10,14 +10,13 @@ copy of Minecraft 26.3, as everywhere else ([hosting.md](hosting.md), step 2).
 | `horizon-engine` | The server build of the game alone | Linux, macOS |
 | `horizon-prepare` | `horizon-prepare`, with a JDK 25 for the exporters it compiles | Linux, macOS |
 | `horizon-client` | The game and `horizon-ctl` | Linux, macOS |
-| `horizon-launcher` | The launcher in an FHS environment (it builds native mods with Cargo) | Linux |
 
 ```sh
 nix run github:horizon-rust/horizon#horizon-server -- --version
 nix profile install github:horizon-rust/horizon#horizon-server
 ```
 
-`overlays.default` adds them to `pkgs`; on Linux, `nix develop` gives the build environment of the workspace.
+`overlays.default` adds them to `pkgs`; `nix develop` gives the build environment of the workspace.
 
 ## Preparing the game files
 

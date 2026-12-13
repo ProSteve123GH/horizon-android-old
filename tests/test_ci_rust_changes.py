@@ -22,11 +22,11 @@ class RustChangesTests(unittest.TestCase):
                 self.assertTrue(needs_rust(["README.md", path]))
 
     def test_launcher_checks_follow_the_crates_it_builds(self):
-        for path in ["crates/horizon-client/src/game.rs", "launcher/links.json", "launcher/docs/a.md",
-                     "launcher/README.md", "website/src/index.html", "tools/pr_ready.py"]:
+        for path in ["crates/horizon-client/src/game.rs", "packaging/android/test-support/launcher-logic/src/main.rs",
+                     "website/src/index.html", "tools/pr_ready.py"]:
             with self.subTest(path=path):
                 self.assertFalse(needs_launcher([path]))
-        for path in ["launcher/src/main.rs", "launcher/Cargo.lock", "crates/horizon-port-pack/src/net.rs",
+        for path in ["crates/horizon-port-pack/src/net.rs",
                      "crates/horizon-mcp/src/lib.rs", "crates/horizon-mod-api-gen/src/injection.rs",
                      "crates/horizon-theme/src/lib.rs", "Cargo.toml", "Cargo.lock",
                      ".github/workflows/ci.yml"]:

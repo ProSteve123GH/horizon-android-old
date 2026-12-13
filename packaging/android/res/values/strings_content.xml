@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home and content strings of the Compose launcher. Keys are prefixed play_, content_, mods_ or skins_. -->
+<resources>
+    <!-- Play -->
+    <string name="play_section_game_status">Game status</string>
+    <string name="play_section_next_steps">Next steps</string>
+    <string name="play_section_quick_actions">Quick actions</string>
+    <string name="play_section_instance">Your instance</string>
+    <string name="play_section_game_files">Game files</string>
+    <string name="play_status_preparing">Getting your game ready</string>
+    <string name="play_status_ready">Ready to play</string>
+    <string name="play_status_not_installed">Not installed yet</string>
+    <string name="play_installation_progress">Installation progress</string>
+    <string name="play_cancel_import">Cancel import</string>
+    <string name="play_free_space">%1$s free space on this device. Download Minecraft 26.3 uses Mojang\'s official files.</string>
+    <string name="play_installing_line">%1$s · %2$d%%</string>
+    <plurals name="play_files_missing">
+        <item quantity="one">%1$d source file was missing and downloaded automatically.</item>
+        <item quantity="other">%1$d source files were missing and downloaded automatically.</item>
+    </plurals>
+
+    <!-- Content catalog -->
+    <string name="content_search">Search</string>
+    <string name="content_search_mods">Search mods or paste a link</string>
+    <string name="content_searching">Searching…</string>
+    <string name="content_empty_title">Nothing here yet</string>
+    <string name="content_empty_search_source">Search, or change the source.</string>
+    <string name="content_empty_search_import">Search, or import a file.</string>
+    <string name="content_clear_search">Clear search</string>
+    <string name="content_no_more_results">No more results</string>
+    <string name="content_no_more_results_body">You reached the end of this list.</string>
+    <string name="content_results">Results</string>
+    <string name="content_previous">Previous</string>
+    <string name="content_next">Next</string>
+    <string name="content_page_range">%1$d–%2$d</string>
+
+    <!-- Installed content -->
+    <string name="content_nothing_installed">Nothing installed yet.</string>
+    <string name="content_import_hint">Import a %1$s to make it available in the game.</string>
+    <string name="content_import_mod">mod</string>
+    <string name="content_import_pack">resource pack</string>
+    <string name="content_import_shader">shader</string>
+    <string name="content_expand_section">Expand %1$s</string>
+    <string name="content_collapse_section">Collapse %1$s</string>
+    <string name="content_state_expanded">Expanded</string>
+    <string name="content_state_collapsed">Collapsed</string>
+    <string name="content_section_shaders">Shaders</string>
+
+    <!-- Native source bundles -->
+    <string name="mods_title">Native source bundles</string>
+    <string name="mods_import">Import</string>
+    <string name="mods_rejected_default">A modded build was set aside after crashing before its first frame. Playing the stock game.</string>
+    <string name="mods_empty">Import .hmod or legacy .hnmod source bundles here. Android validates and stores native source, but does not compile or run it.</string>
+    <string name="mods_state_rejected">Imported · its modded build was set aside</string>
+    <string name="mods_state_invalid">Invalid source bundle</string>
+    <string name="mods_state_selected">Imported · a different modded build is active</string>
+    <string name="mods_state_imported">Imported source · not runnable on Android</string>
+    <string name="mods_details_title">Native source bundle</string>
+    <string name="mods_details_body">id: %1$s\nversion: %2$s\n\nThis source bundle is not compiled or run on Android.</string>
+    <string name="mods_close">Close</string>
+    <string name="mods_remove">Remove</string>
+    <string name="mods_remove_title">Remove this source bundle?</string>
+    <string name="mods_remove_body">This deletes %1$s from this profile. This cannot be undone.</string>
+    <string name="mods_cancel">Cancel</string>
+
+    <!-- Skins and capes -->
+    <string name="skins_unavailable_title">Wardrobe unavailable</string>
+    <string name="skins_unavailable_body">The appearance data could not be loaded. Check the game files in Settings, then reopen this page.</string>
+    <string name="skins_preview_description">Skin and cape preview</string>
+    <string name="skins_rotate_left">Rotate left</string>
+    <string name="skins_rotate_right">Rotate right</string>
+    <string name="skins_zoom_out">Zoom out</string>
+    <string name="skins_zoom_in">Zoom in</string>
+    <string name="skins_model_slim">Model: Alex / Slim</string>
+    <string name="skins_model_classic">Model: Steve / Classic</string>
+    <string name="skins_show_cape">Show cape</string>
+    <string name="skins_hide_cape">Hide cape</string>
+    <string name="skins_tab_skins">Skins</string>
+    <string name="skins_tab_capes">Capes</string>
+    <string name="skins_no_local_skins">No local skins yet.</string>
+    <string name="skins_no_local_capes">No local capes yet.</string>
+    <string name="skins_local_hint">Tap one to apply it locally. Cloud appearance stays unchanged.</string>
+    <string name="skins_import_skin">Import skin PNG</string>
+    <string name="skins_import_cape">Import cape PNG</string>
+    <string name="skins_cloud_title">Cloud appearance</string>
+    <string name="skins_cloud_microsoft">Signed in with Microsoft. Cloud changes affect your Minecraft profile.</string>
+    <string name="skins_cloud_ely">Signed in with Ely.by. Skins are managed on ely.by; capes can be applied locally.</string>
+    <string name="skins_cloud_offline">Offline appearance. Everything here stays on this device.</string>
+    <string name="skins_reset_default">Reset to the default appearance</string>
+    <string name="skins_use_cloud">Use current cloud appearance</string>
+    <string name="skins_refresh_cloud">Refresh cloud profile</string>
+    <string name="skins_upload_microsoft">Upload selected skin to Microsoft</string>
+    <string name="skins_manage_ely">Manage Ely.by skin on the website</string>
+    <string name="skins_cloud_capes">Cloud capes</string>
+    <string name="skins_cloud_skins">Cloud skins</string>
+    <string name="skins_active">Active</string>
+    <string name="skins_note_damaged">The wardrobe index is damaged. Repair it from Game files before adding images.</string>
+    <string name="skins_note_default">Local choices change your view. Cloud buttons update your account.</string>
+</resources>

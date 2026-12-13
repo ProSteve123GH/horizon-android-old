@@ -1532,6 +1532,11 @@ impl Game<'_> {
         if reason.is_none() && self.integrated.as_ref().is_some_and(|s| !s.stopped()) {
             return self.begin_closing_save(false);
         }
+        // A world is leaving: its navigation and stored goal go with it, as
+        // close_world does (idempotent there). A direct disconnect (a kick, a
+        // lost connection) never passes through close_world.
+        self.end_navigation(None);
+        self.navigation_goal = None;
         self.finish_perf();
         if reason.is_none() {
             // Leaving on purpose: nothing for auto-reconnect to retry.

@@ -1,5 +1,6 @@
 package dev.horizon.android.launcher
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,9 +58,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.horizon.android.R
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
@@ -248,6 +251,7 @@ fun PerformanceSheet(onDismiss: () -> Unit) {
     var renaming by remember { mutableStateOf<PerformancePreset?>(null) }
     var deleting by remember { mutableStateOf<PerformancePreset?>(null) }
     var resetting by remember { mutableStateOf(false) }
+    val reduced = LocalReducedMotion.current
 
     val reload: () -> Unit = {
         val reply = act("performance_state")
@@ -293,11 +297,11 @@ fun PerformanceSheet(onDismiss: () -> Unit) {
         }
     }
 
-    fun finish(action: () -> Reply, failure: String) {
+    fun finish(action: () -> Reply) {
         val reply = action()
-        if (reply.error != null) error = reply.error else error = null
         reload()
-        if (reply.error != null) error = reply.error ?: failure
+        // reload clears or sets its own error; an action error is the more specific one.
+        if (reply.error != null) error = reply.error
     }
 
     ModalBottomSheet(
@@ -319,7 +323,7 @@ fun PerformanceSheet(onDismiss: () -> Unit) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    "Performance presets",
+                                    stringResource(R.string.performance_presets_title),
                                     style = MaterialTheme.typography.headlineSmall,
                                     fontWeight = FontWeight.SemiBold,
                                 )
@@ -343,17 +347,27 @@ fun PerformanceSheet(onDismiss: () -> Unit) {
                                 Text("New")
                             }
                         }
-                        current.warning?.let {
+                        val shownWarning = rememberFadingText(current.warning)
+                        AnimatedVisibility(
+                            visible = current.warning != null,
+                            enter = noticeEnter(reduced),
+                            exit = noticeExit(reduced),
+                        ) {
                             Text(
-                                it,
+                                shownWarning.orEmpty(),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.padding(top = 8.dp),
                             )
                         }
-                        error?.let {
+                        val shownError = rememberFadingText(error)
+                        AnimatedVisibility(
+                            visible = error != null,
+                            enter = noticeEnter(reduced),
+                            exit = noticeExit(reduced),
+                        ) {
                             Text(
-                                it,
+                                shownError.orEmpty(),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.padding(top = 8.dp),
@@ -366,6 +380,7 @@ fun PerformanceSheet(onDismiss: () -> Unit) {
                         preset = preset,
                         selected = current.selected == preset.id,
                         shape = RoundedCornerShape(20.dp),
+                        modifier = if (reduced) Modifier else Modifier.animateItem(),
                         onPreview = { openPreview(preset) },
                         onEdit = {
                             editorError = null
@@ -373,10 +388,7 @@ fun PerformanceSheet(onDismiss: () -> Unit) {
                         },
                         onRename = { renaming = preset },
                         onDuplicate = {
-                            finish(
-                                { act("performance_duplicate", preset.id) },
-                                "Could not duplicate ${preset.name}",
-                            )
+                            finish { act("performance_duplicate", preset.id) }
                         },
                         onDelete = { deleting = preset },
                     )
@@ -442,11 +454,12 @@ fun PerformanceSheet(onDismiss: () -> Unit) {
             title = "Rename performance preset",
             initial = preset.name,
             confirm = "Save",
+            errorProvider = { error },
             onDismiss = { renaming = null },
         ) { name ->
             val request = JSONObject().put("id", preset.id).put("name", name)
-            finish({ act("performance_rename", request.toString()) }, "Could not rename ${preset.name}")
-            renaming = null
+            finish { act("performance_rename", request.toString()) }
+            if (error == null) renaming = null
         }
     }
 
@@ -459,7 +472,7 @@ fun PerformanceSheet(onDismiss: () -> Unit) {
             confirmButton = {
                 Button(
                     onClick = {
-                        finish({ act("performance_delete", preset.id) }, "Could not delete ${preset.name}")
+                        finish { act("performance_delete", preset.id) }
                         deleting = null
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -486,7 +499,7 @@ fun PerformanceSheet(onDismiss: () -> Unit) {
             },
             confirmButton = {
                 Button(onClick = {
-                    finish({ act("performance_reset") }, "Could not restore engine defaults")
+                    finish { act("performance_reset") }
                     resetting = false
                 }) { Text("Restore") }
             },
@@ -501,6 +514,7 @@ private fun PresetRow(
     preset: PerformancePreset,
     selected: Boolean,
     shape: RoundedCornerShape,
+    modifier: Modifier = Modifier,
     onPreview: () -> Unit,
     onEdit: () -> Unit,
     onRename: () -> Unit,
@@ -513,6 +527,7 @@ private fun PresetRow(
         shape = shape,
         color = if (selected) colors.secondaryContainer else colors.surfaceContainer,
         onClick = onPreview,
+        modifier = modifier,
     ) {
         Row(
             Modifier.padding(start = 14.dp, top = 10.dp, bottom = 10.dp),
@@ -680,6 +695,7 @@ private fun PerformanceEditorDialog(
         }
     }
     var editing by remember { mutableStateOf<PerformanceSetting?>(null) }
+    val reduced = LocalReducedMotion.current
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -712,6 +728,7 @@ private fun PerformanceEditorDialog(
                     items(settings, key = { it.id }) { setting ->
                         Surface(
                             onClick = { editing = setting },
+                            modifier = if (reduced) Modifier else Modifier.animateItem(),
                             color = Color.Transparent,
                         ) {
                             ListItem(

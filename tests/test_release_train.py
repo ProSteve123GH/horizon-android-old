@@ -26,10 +26,7 @@ class ReleaseTrainTests(unittest.TestCase):
         self.assertFalse(train.player_facing("crates/horizon-world/examples/probe.rs", "game"))
         self.assertFalse(train.player_facing("crates/horizon-client/README.md", "game"))
         self.assertFalse(train.player_facing("tools/test_food_parity.py", "game"))
-        self.assertFalse(train.player_facing("launcher/src/main.rs", "game"))
-        self.assertTrue(train.player_facing("launcher/src/main.rs", "launcher"))
         self.assertTrue(train.player_facing("crates/horizon-prepare/src/lib.rs", "launcher"))
-        self.assertFalse(train.player_facing("launcher/links.json", "launcher"))
         self.assertFalse(train.player_facing("crates/horizon-client/src/game.rs", "launcher"))
 
     def test_the_exporters_are_those_horizon_prepare_names(self):

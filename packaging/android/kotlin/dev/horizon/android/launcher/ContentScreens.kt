@@ -1,5 +1,11 @@
 package dev.horizon.android.launcher
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,7 +41,6 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
@@ -47,7 +52,6 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -56,11 +60,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.horizon.android.R
 
 private fun kindOf(page: Destination) = when (page) {
     Destination.Mods -> "mods"
@@ -125,6 +134,23 @@ fun CatalogScreen(page: Destination, state: Snapshot, wide: Boolean, short: Bool
     val kind = kindOf(page)
     val hasSources = page == Destination.Mods || page == Destination.Shaders
     val spacing = if (short) 8.dp else 12.dp
+    val reduced = LocalReducedMotion.current
+    val stateKey = when {
+        catalog.busy && catalog.results.isEmpty() -> "loading"
+        catalog.results.isEmpty() -> "empty"
+        else -> "results"
+    }
+    // Project carries no id or slug, so title and author identify a result; the counter only
+    // splits a duplicate so the lazy keys stay unique.
+    val resultKeys = remember(catalog.results) {
+        val counts = mutableMapOf<String, Int>()
+        catalog.results.map { project ->
+            val base = "${project.title}|${project.author}"
+            val seen = counts[base] ?: 0
+            counts[base] = seen + 1
+            project to if (seen == 0) base else "$base|$seen"
+        }
+    }
     val hint = when {
         page == Destination.Mods && state.config.modSource == "modrinth" ->
             "Modrinth Java mods are browse-only: Fabric, Forge and NeoForge cannot run here."
@@ -148,7 +174,10 @@ fun CatalogScreen(page: Destination, state: Snapshot, wide: Boolean, short: Bool
                     onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = {
-                        Text(if (page == Destination.Mods) "Search mods or paste a .hmod (content + native) / legacy .hnmod link" else "Search")
+                        Text(
+                            if (page == Destination.Mods) stringResource(R.string.content_search_mods)
+                            else stringResource(R.string.content_search),
+                        )
                     },
                     leadingIcon = { Icon(Icons.Rounded.Search, null) },
                     trailingIcon = {
@@ -200,58 +229,60 @@ fun CatalogScreen(page: Destination, state: Snapshot, wide: Boolean, short: Bool
                 NativeModsSection(state.nativeMods, actions)
             }
         }
-        when {
-            catalog.busy && catalog.results.isEmpty() -> item(key = "loading") {
-                HorizonCard(Modifier.fillMaxWidth()) {
-                    Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            LoadingIndicator()
-                            Text(
-                                "Searching…",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+        item(key = "state") {
+            // The state region (loading, empty, results heading) crossfades; the search text,
+            // result rows and page numbers are never part of the animation.
+            AnimatedContent(
+                targetState = stateKey,
+                transitionSpec = {
+                    fadeIn(tween(if (reduced) 100 else HorizonMotion.ShortIn)) togetherWith
+                        fadeOut(tween(if (reduced) 90 else HorizonMotion.ShortOut))
+                },
+                label = "catalog-state",
+            ) { phase ->
+                when (phase) {
+                    "loading" -> HorizonLoading(label = stringResource(R.string.content_searching))
+                    "empty" -> HorizonCard(Modifier.fillMaxWidth()) {
+                        if (catalog.offset > 0) {
+                            // Past the end: the list is exhausted, so offer the way back instead of
+                            // pretending a new search will find something.
+                            HorizonEmptyState(
+                                icon = Icons.Rounded.Search,
+                                title = stringResource(R.string.content_no_more_results),
+                                body = stringResource(R.string.content_no_more_results_body),
+                                action = {
+                                    OutlinedButton(onClick = { act("previous") }) {
+                                        Icon(Icons.AutoMirrored.Rounded.NavigateBefore, null, Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(stringResource(R.string.content_previous), maxLines = 1)
+                                    }
+                                },
+                            )
+                        } else {
+                            HorizonEmptyState(
+                                icon = Icons.Rounded.Search,
+                                title = stringResource(R.string.content_empty_title),
+                                body = if (hasSources) {
+                                    stringResource(R.string.content_empty_search_source)
+                                } else {
+                                    stringResource(R.string.content_empty_search_import)
+                                },
+                                action = {
+                                    if (query.isNotBlank()) {
+                                        FilledTonalButton(onClick = { query = ""; act("search", "") }) {
+                                            Icon(Icons.Rounded.Clear, null, Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(stringResource(R.string.content_clear_search))
+                                        }
+                                    } else {
+                                        ImportButton { actions.import(kind) }
+                                    }
+                                },
                             )
                         }
                     }
-                }
-            }
-            catalog.results.isEmpty() -> item(key = "empty") {
-                HorizonCard(Modifier.fillMaxWidth()) {
-                    Column(
-                        Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Icon(
-                            Icons.Rounded.Search,
-                            null,
-                            Modifier.size(40.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            "Nothing here yet. Search, or change the source.",
-                            textAlign = TextAlign.Center,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (query.isNotBlank()) {
-                            FilledTonalButton(onClick = { query = ""; act("search", "") }) {
-                                Icon(Icons.Rounded.Clear, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Clear search")
-                            }
-                        } else {
-                            ImportButton { actions.import(kind) }
-                        }
-                    }
-                }
-            }
-            else -> {
-                item(key = "results-header") {
-                    SectionHeader(
-                        title = "Results",
+                    else -> HorizonSectionHeader(
+                        title = stringResource(R.string.content_results),
                         action = {
                             Text(
                                 catalog.results.size.toString(),
@@ -261,36 +292,46 @@ fun CatalogScreen(page: Destination, state: Snapshot, wide: Boolean, short: Bool
                         },
                     )
                 }
-                items(catalog.results, key = { it.index }) { project ->
-                    ProjectCard(page, project, wide)
-                }
-                item(key = "pager") {
-                    HorizonCard(Modifier.fillMaxWidth()) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+            }
+        }
+        if (catalog.results.isNotEmpty()) {
+            items(resultKeys, key = { it.second }) { (project, _) ->
+                ProjectCard(page, project, wide, if (reduced) Modifier else Modifier.animateItem())
+            }
+            item(key = "pager") {
+                HorizonCard(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedButton(
+                            onClick = { act("previous") },
+                            enabled = catalog.offset > 0,
+                            modifier = Modifier.weight(1f),
                         ) {
-                            OutlinedButton(
-                                onClick = { act("previous") },
-                                enabled = catalog.offset > 0,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Icon(Icons.AutoMirrored.Rounded.NavigateBefore, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Previous", maxLines = 1)
-                            }
-                            OutlinedButton(onClick = { act("next") }, modifier = Modifier.weight(1f)) {
-                                Text("Next", maxLines = 1)
-                                Spacer(Modifier.width(6.dp))
-                                Icon(Icons.AutoMirrored.Rounded.NavigateNext, null, Modifier.size(18.dp))
-                            }
-                            Text(
-                                "Page ${catalog.offset / 12 + 1}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            Icon(Icons.AutoMirrored.Rounded.NavigateBefore, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.content_previous), maxLines = 1)
                         }
+                        OutlinedButton(
+                            onClick = { act("next") },
+                            enabled = catalog.results.isNotEmpty(),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(stringResource(R.string.content_next), maxLines = 1)
+                            Spacer(Modifier.width(6.dp))
+                            Icon(Icons.AutoMirrored.Rounded.NavigateNext, null, Modifier.size(18.dp))
+                        }
+                        Text(
+                            stringResource(
+                                R.string.content_page_range,
+                                catalog.offset + 1,
+                                catalog.offset + catalog.results.size,
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
@@ -299,8 +340,8 @@ fun CatalogScreen(page: Destination, state: Snapshot, wide: Boolean, short: Bool
 }
 
 @Composable
-private fun ProjectCard(page: Destination, project: Project, wide: Boolean) {
-    HorizonCard(Modifier.fillMaxWidth()) {
+private fun ProjectCard(page: Destination, project: Project, wide: Boolean, modifier: Modifier = Modifier) {
+    HorizonCard(modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -388,45 +429,84 @@ fun InstalledScreen(state: Snapshot, actions: LauncherActions) {
 
 @Composable
 fun InstalledScreen(state: Snapshot, actions: LauncherActions, wide: Boolean, short: Boolean) {
-    val open = remember { mutableStateMapOf("mods" to true, "packs" to true, "shaders" to true) }
-    val sections = listOf("mods" to "Mods", "packs" to "Resource packs", "shaders" to "Shaders")
+    // Expanded sections survive rotation and process death.
+    var modsOpen by rememberSaveable { mutableStateOf(true) }
+    var packsOpen by rememberSaveable { mutableStateOf(true) }
+    var shadersOpen by rememberSaveable { mutableStateOf(true) }
+    fun isOpen(kind: String): Boolean = when (kind) {
+        "mods" -> modsOpen
+        "packs" -> packsOpen
+        else -> shadersOpen
+    }
+    fun setOpen(kind: String, value: Boolean) {
+        when (kind) {
+            "mods" -> modsOpen = value
+            "packs" -> packsOpen = value
+            else -> shadersOpen = value
+        }
+    }
+    val sections = listOf(
+        "mods" to stringResource(R.string.shell_tab_mods),
+        "packs" to stringResource(R.string.shell_tab_packs),
+        "shaders" to stringResource(R.string.content_section_shaders),
+    )
     val spacing = if (short) 8.dp else 12.dp
     val iconSize = if (wide) 52.dp else 44.dp
+    val reduced = LocalReducedMotion.current
+    // Spacing sits inside each item's content, so a collapsed section's rows fade out to zero
+    // height without leaving the list's arrangement gaps behind.
     LazyColumn(
         Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(spacing),
         contentPadding = PaddingValues(bottom = 16.dp),
     ) {
         sections.forEach { (kind, label) ->
             val items = state.local.filter { it.kind == kind }
-            val expanded = open[kind] == true
+            val expanded = isOpen(kind)
             item(key = "header-$kind") {
-                HorizonCard(Modifier.fillMaxWidth(), tonal = true) {
-                    SectionHeader(
+                Box(Modifier.padding(bottom = spacing)) {
+                    val expandLabel = stringResource(
+                        if (expanded) R.string.content_collapse_section else R.string.content_expand_section,
+                        label,
+                    )
+                    val expandState = stringResource(
+                        if (expanded) R.string.content_state_expanded else R.string.content_state_collapsed,
+                    )
+                    HorizonSectionHeader(
                         title = label,
                         action = {
                             Badge(containerColor = MaterialTheme.colorScheme.primaryContainer) {
                                 Text(items.size.toString(), color = MaterialTheme.colorScheme.onPrimaryContainer)
                             }
-                            IconButton(onClick = { open[kind] = !expanded }) {
+                            ImportButton { actions.import(kind) }
+                            IconButton(
+                                onClick = { setOpen(kind, !expanded) },
+                                modifier = Modifier.semantics { stateDescription = expandState },
+                            ) {
                                 Icon(
                                     if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                    "Expand or collapse",
+                                    expandLabel,
                                 )
                             }
-                            ImportButton { actions.import(kind) }
                         },
                     )
                 }
             }
-            if (expanded) {
-                if (items.isEmpty()) {
-                    item(key = "empty-$kind") {
-                        HorizonCard(Modifier.fillMaxWidth()) {
+            if (items.isEmpty()) {
+                item(key = "empty-$kind") {
+                    AnimatedVisibility(
+                        visible = expanded,
+                        enter = fadeIn(tween(if (reduced) 100 else HorizonMotion.MicroIn)),
+                        exit = fadeOut(tween(if (reduced) 0 else HorizonMotion.MicroOut)),
+                    ) {
+                        HorizonCard(Modifier.fillMaxWidth().padding(bottom = spacing)) {
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text("Nothing installed yet.", style = MaterialTheme.typography.bodyLarge)
                                 Text(
-                                    "Import a $label file to make it available in the game.",
+                                    stringResource(R.string.content_nothing_installed),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                                val singular = singularOf(kind)
+                                Text(
+                                    stringResource(R.string.content_import_hint, singular),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -435,87 +515,116 @@ fun InstalledScreen(state: Snapshot, actions: LauncherActions, wide: Boolean, sh
                         }
                     }
                 }
-                items(items, key = { "item-${it.index}-${it.file}" }) { local ->
-                    HorizonCard(Modifier.fillMaxWidth()) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box {
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.secondaryContainer,
-                                    modifier = Modifier.size(iconSize),
-                                ) {
-                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            iconOf(kind),
-                                            null,
-                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        )
-                                    }
-                                }
-                                if (local.toggle && local.enabled) {
-                                    Badge(
-                                        Modifier.align(Alignment.TopEnd),
-                                        containerColor = MaterialTheme.colorScheme.primary,
-                                    ) { }
-                                }
-                            }
-                            Column(
-                                Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Text(
-                                    local.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    local.file,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (kind == "mods") {
-                                    Text(
-                                        localModTypeLabel(local),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                                if (!local.toggle) {
-                                    Text(
-                                        "64-bit required",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.error,
-                                    )
-                                }
-                            }
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                if (local.toggle) {
-                                    HorizonSwitch(
-                                        checked = local.enabled,
-                                        onCheckedChange = { act("toggle_local", local.index.toString()) },
-                                    )
-                                }
-                                IconButton(onClick = { actions.remove(local) }) {
-                                    Icon(
-                                        Icons.Rounded.DeleteOutline,
-                                        "Remove",
-                                        tint = MaterialTheme.colorScheme.error,
-                                    )
-                                }
-                            }
-                        }
+            }
+            // Rows stay in the list while collapsed so the exit fade can run; once it ends the
+            // animated content is empty, so nothing is measured.
+            items(items, key = { "item-$kind-${it.file}" }) { local ->
+                AnimatedVisibility(
+                    visible = expanded,
+                    modifier = if (reduced) Modifier else Modifier.animateItem(),
+                    enter = fadeIn(tween(if (reduced) 100 else HorizonMotion.MicroIn)),
+                    exit = fadeOut(tween(if (reduced) 0 else HorizonMotion.MicroOut)),
+                ) {
+                    InstalledRow(local, kind, iconSize, actions, Modifier.padding(bottom = spacing))
+                }
+            }
+        }
+    }
+}
+
+/** One installed mod, pack or shader: icon, title, file, type and its toggle and remove controls. */
+@Composable
+private fun InstalledRow(
+    local: LocalItem,
+    kind: String,
+    iconSize: Dp,
+    actions: LauncherActions,
+    modifier: Modifier = Modifier,
+) {
+    // The delete icon is the only label for this row's remove action: name the entry it removes.
+    val removeLabel = stringResource(R.string.mods_remove) + " " + local.title
+    HorizonCard(modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.size(iconSize),
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Icon(
+                            iconOf(kind),
+                            null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
                     }
+                }
+                if (local.toggle && local.enabled) {
+                    Badge(
+                        Modifier.align(Alignment.TopEnd),
+                        containerColor = MaterialTheme.colorScheme.primary,
+                    ) { }
+                }
+            }
+            Column(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    local.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    local.file,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (kind == "mods") {
+                    Text(
+                        localModTypeLabel(local),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (!local.toggle) {
+                    Text(
+                        "64-bit required",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (local.toggle) {
+                    // HorizonSwitch has no modifier slot, so merge the row title into its node;
+                    // otherwise the switch is announced as a bare "Switch".
+                    Box(
+                        Modifier.semantics(mergeDescendants = true) { contentDescription = local.title },
+                    ) {
+                        HorizonSwitch(
+                            checked = local.enabled,
+                            onCheckedChange = { act("toggle_local", local.index.toString()) },
+                        )
+                    }
+                }
+                IconButton(onClick = { actions.remove(local) }) {
+                    Icon(
+                        Icons.Rounded.DeleteOutline,
+                        removeLabel,
+                        tint = MaterialTheme.colorScheme.error,
+                    )
                 }
             }
         }
@@ -527,3 +636,13 @@ private fun localModTypeLabel(item: LocalItem): String = when (item.modType) {
     "wasm" -> "Content mod · WASM"
     else -> "Content mod"
 }
+
+/** The singular noun for a content kind, used in "Import a …" hints. */
+@Composable
+private fun singularOf(kind: String): String = stringResource(
+    when (kind) {
+        "mods" -> R.string.content_import_mod
+        "packs" -> R.string.content_import_pack
+        else -> R.string.content_import_shader
+    },
+)

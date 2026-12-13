@@ -16,6 +16,7 @@ import dev.horizon.android.R
 import dev.horizon.android.launcher.LauncherActions
 import dev.horizon.android.launcher.SettingRow
 import dev.horizon.android.launcher.Snapshot
+import dev.horizon.android.launcher.settings.SettingsCategory
 
 /** Shared parameter set for every category page. */
 internal data class SectionScope(
@@ -24,38 +25,26 @@ internal data class SectionScope(
     val extraWide: Boolean,
     val onStorage: () -> Unit,
     val onGameFiles: () -> Unit,
-    val onAccessChanged: () -> Unit,
 )
 
+/**
+ * One category page. Storage, Mods and Accounts add their own access row, hint or shortcut;
+ * every other category is just the connected row list.
+ */
 @Composable
-internal fun GeneralSection(rows: List<SettingRow>, scope: SectionScope) {
-    SettingsRowList(rows, scope.state, scope.actions, scope.extraWide, scope.onStorage, scope.onGameFiles)
+internal fun CategorySection(category: SettingsCategory, rows: List<SettingRow>, scope: SectionScope) {
+    when (category) {
+        SettingsCategory.Storage -> StorageSection(rows, scope)
+        SettingsCategory.Mods -> ModsSection(rows, scope)
+        SettingsCategory.Accounts -> AccountsSection(rows, scope)
+        else -> SettingsRowList(rows, scope.state, scope.actions, scope.extraWide, scope.onStorage, scope.onGameFiles)
+    }
 }
 
 @Composable
-internal fun GraphicsSection(rows: List<SettingRow>, scope: SectionScope) {
-    SettingsRowList(rows, scope.state, scope.actions, scope.extraWide, scope.onStorage, scope.onGameFiles)
-}
-
-@Composable
-internal fun DisplaySection(rows: List<SettingRow>, scope: SectionScope) {
-    SettingsRowList(rows, scope.state, scope.actions, scope.extraWide, scope.onStorage, scope.onGameFiles)
-}
-
-@Composable
-internal fun AppearanceSection(rows: List<SettingRow>, scope: SectionScope) {
-    SettingsRowList(rows, scope.state, scope.actions, scope.extraWide, scope.onStorage, scope.onGameFiles)
-}
-
-@Composable
-internal fun DiagnosticsSection(rows: List<SettingRow>, scope: SectionScope) {
-    SettingsRowList(rows, scope.state, scope.actions, scope.extraWide, scope.onStorage, scope.onGameFiles)
-}
-
-@Composable
-internal fun StorageSection(rows: List<SettingRow>, scope: SectionScope) {
+private fun StorageSection(rows: List<SettingRow>, scope: SectionScope) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        StorageAccessRow(scope.extraWide, scope.onAccessChanged)
+        StorageAccessRow(scope.extraWide)
         SettingsRowList(rows, scope.state, scope.actions, scope.extraWide, scope.onStorage, scope.onGameFiles)
         ShortcutRow(
             icon = Icons.Rounded.Folder,
@@ -68,13 +57,13 @@ internal fun StorageSection(rows: List<SettingRow>, scope: SectionScope) {
 }
 
 @Composable
-internal fun ModsSection(rows: List<SettingRow>, scope: SectionScope) {
+private fun ModsSection(rows: List<SettingRow>, scope: SectionScope) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (rows.isNotEmpty()) {
             SettingsRowList(rows, scope.state, scope.actions, scope.extraWide, scope.onStorage, scope.onGameFiles)
         }
         Text(
-            stringResource(R.string.settings_mods_hint),
+            stringResource(R.string.settings_mods_tabs_hint),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 4.dp),
@@ -83,7 +72,7 @@ internal fun ModsSection(rows: List<SettingRow>, scope: SectionScope) {
 }
 
 @Composable
-internal fun AccountsSection(rows: List<SettingRow>, scope: SectionScope) {
+private fun AccountsSection(rows: List<SettingRow>, scope: SectionScope) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (rows.isNotEmpty()) {
             SettingsRowList(rows, scope.state, scope.actions, scope.extraWide, scope.onStorage, scope.onGameFiles)

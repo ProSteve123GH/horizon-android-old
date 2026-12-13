@@ -8,9 +8,6 @@ Players read [Control Horizon with your AI agent](https://playhorizon.dev/docs/a
 
 The command lists are generated, so they can't drift:
 
-- [launcher-commands.md](launcher-commands.md): every `horizon-launcher` command, its arguments
-  and its MCP tool. It comes from the CLI's clap definition (`cli_tools::markdown`), and the
-  launcher test `the_launcher_reference_is_up_to_date` fails when it is stale or a tool is missing.
 - [horizon-ctl-commands.md](horizon-ctl-commands.md): every `horizon-ctl` command, its MCP tool
   and its arguments. It comes from the command table (`horizon-ctl help --markdown`), and the
   test `the_generated_reference_is_up_to_date` fails when it is stale.
@@ -465,8 +462,6 @@ of the frame ([#8750](https://github.com/horizon-rust/horizon/issues/8750)).
   - `setting`: Agent Control on opens the endpoint, the AI Agent page, Copy, and off closes it;
   - `repro`: origins in `state`/`input-log`, record-start/stop, the bundle's entries, and a
     replay ending near the recorded state.
-- **`tools/launcher_mcp_e2e.py`** drives `horizon-launcher mcp`: the generated tools, `play` and
-  the `game_*` tools, `confirm`, `agent-config` and `--test`, and No AI.
 
 ## Later
 

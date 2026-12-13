@@ -49,17 +49,45 @@ private val HorizonDark = darkColorScheme(
     surfaceContainerHighest = Color(0xFF36343B),
     outline = Color(0xFF948F99),
     outlineVariant = Color(0xFF49454F),
+    error = Color(0xFFFFB4AB),
+    errorContainer = Color(0xFF93000A),
+    inverseSurface = Color(0xFFE6E0E9),
+    inverseOnSurface = Color(0xFF322F35),
+    inversePrimary = Color(0xFF65558F),
 )
 
+/** The light twin of [HorizonDark]: the same violet roles, checked for light surfaces. */
 private val HorizonLight = lightColorScheme(
     primary = Color(0xFF65558F),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFE9DDFF),
-    onPrimaryContainer = Color(0xFF22005D),
+    primaryContainer = Color(0xFFEADDFF),
+    onPrimaryContainer = Color(0xFF21005D),
+    secondary = Color(0xFF625B71),
+    onSecondary = Color(0xFFFFFFFF),
     secondaryContainer = Color(0xFFE8DEF8),
-    onSecondaryContainer = Color(0xFF1E192B),
-    tertiaryContainer = Color(0xFFFFD9E3),
-    onTertiaryContainer = Color(0xFF31101D),
+    onSecondaryContainer = Color(0xFF1D192B),
+    tertiary = Color(0xFF7D5260),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFFFD8E4),
+    onTertiaryContainer = Color(0xFF31111D),
+    background = Color(0xFFFDF8FD),
+    onBackground = Color(0xFF1D1B20),
+    surface = Color(0xFFFDF8FD),
+    onSurface = Color(0xFF1D1B20),
+    surfaceVariant = Color(0xFFE7E0EC),
+    onSurfaceVariant = Color(0xFF49454F),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF7F2FA),
+    surfaceContainer = Color(0xFFF3EDF7),
+    surfaceContainerHigh = Color(0xFFECE6F0),
+    surfaceContainerHighest = Color(0xFFE6E0E9),
+    outline = Color(0xFF79747E),
+    outlineVariant = Color(0xFFCAC4D0),
+    error = Color(0xFFB3261E),
+    errorContainer = Color(0xFFF9DEDC),
+    inverseSurface = Color(0xFF322F35),
+    inverseOnSurface = Color(0xFFF5EFF7),
+    inversePrimary = Color(0xFFCFBCFF),
 )
 
 /**
@@ -100,6 +128,23 @@ internal fun String.toComposeColor(): Color? {
     return runCatching { Color(android.graphics.Color.parseColor(text)) }.getOrNull()
 }
 
+/**
+ * Keeps Horizon's containers and neutrals and takes only the primary and tertiary roles from the
+ * wallpaper scheme, so dynamic colour moves the accent without washing out the app's surfaces.
+ */
+private fun ColorScheme.withDynamicAccent(dynamic: ColorScheme): ColorScheme = copy(
+    primary = dynamic.primary,
+    onPrimary = dynamic.onPrimary,
+    primaryContainer = dynamic.primaryContainer,
+    onPrimaryContainer = dynamic.onPrimaryContainer,
+    tertiary = dynamic.tertiary,
+    onTertiary = dynamic.onTertiary,
+    tertiaryContainer = dynamic.tertiaryContainer,
+    onTertiaryContainer = dynamic.onTertiaryContainer,
+    inversePrimary = dynamic.inversePrimary,
+    surfaceTint = dynamic.primary,
+)
+
 /** Replace the primary roles while keeping Horizon's readable neutrals. */
 private fun ColorScheme.withAccent(choice: AccentChoice?, dark: Boolean): ColorScheme {
     val colors = (if (dark) choice?.dark else choice?.light) ?: return this
@@ -114,9 +159,6 @@ private fun ColorScheme.withAccent(choice: AccentChoice?, dark: Boolean): ColorS
         onPrimary = colors.onPrimary.toComposeColor() ?: onPrimary,
         primaryContainer = container,
         onPrimaryContainer = onContainer,
-        // Selected navigation indicators and launcher icon tiles use these material roles.
-        secondaryContainer = container,
-        onSecondaryContainer = onContainer,
         inversePrimary = inverse,
         surfaceTint = primary,
     )
@@ -136,11 +178,14 @@ fun HorizonTheme(
     }
     val context = LocalContext.current
     val systemAccent = appearance.accent == "system"
-    val base = when {
-        systemAccent && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        dark -> HorizonDark
-        else -> HorizonLight
+    val horizon = if (dark) HorizonDark else HorizonLight
+    // Wallpaper colours need Android 12; Horizon's containers stay Horizon even when they exist.
+    val base = if (systemAccent && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        horizon.withDynamicAccent(
+            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context),
+        )
+    } else {
+        horizon
     }
     val accent = appearance.accents.firstOrNull { it.key == appearance.accent }
     val colors = base.withAccent(accent, dark)

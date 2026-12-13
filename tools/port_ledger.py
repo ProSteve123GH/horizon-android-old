@@ -46,7 +46,7 @@ method-by-method reading misses:
     python3 tools/port_ledger.py todo [--package world/entity] # the next methods with no answer
 
 Add --json to any query for machine output, before or after the query's name. `build` reads the game jar
-(the lab's or the launcher's; --jar, --no-jar) and the lab's decompiled sources
+(the lab's; --jar, --no-jar) and the lab's decompiled sources
 (.local/minecraft/<version>/sources/{client,server}, tools/lab.py decompile; --sources takes any directory
 of decompiled Java). Queries read the last build; `build` again after pulling. docs/port-ledger.md has the
 details.
@@ -973,7 +973,7 @@ def parse_rust(path):
 
 
 def rust_files():
-    out = subprocess.run(["git", "ls-files", "crates/*.rs", "launcher/*.rs"], cwd=ROOT, capture_output=True, text=True).stdout
+    out = subprocess.run(["git", "ls-files", "crates/*.rs"], cwd=ROOT, capture_output=True, text=True).stdout
     return [f for f in out.split() if f.endswith(".rs")]
 
 
@@ -2640,7 +2640,7 @@ def changed_ranges(base):
     mb = subprocess.run(["git", "merge-base", base, "HEAD"], cwd=ROOT, capture_output=True, text=True)
     if mb.returncode:
         sys.exit(f"No merge base with {base}: {mb.stderr.strip()}")
-    diff = subprocess.run(["git", "diff", "-U0", mb.stdout.strip(), "--", "crates", "launcher"],
+    diff = subprocess.run(["git", "diff", "-U0", mb.stdout.strip(), "--", "crates"],
                           cwd=ROOT, capture_output=True, text=True).stdout
     ranges, path = defaultdict(list), None
     for line in diff.splitlines():
@@ -3011,7 +3011,7 @@ def main():
     sub = parser.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("build")
     b.add_argument("--sources", action="append", help="a directory of decompiled vanilla Java (repeatable)")
-    b.add_argument("--jar", action="append", help="a vanilla game jar (repeatable; default: the lab's or the launcher's)")
+    b.add_argument("--jar", action="append", help="a vanilla game jar (repeatable; default: the lab's)")
     b.add_argument("--no-jar", action="store_true", help="read the sources only")
     b.add_argument("--jobs", type=int, default=os.cpu_count())
     sub.add_parser("where", parents=[query_flags]).add_argument("query")

@@ -27,7 +27,7 @@ mod desktop_seams {
         std::fs::remove_dir_all(path)
     }
 }
-#[path = "../../../../launcher/src/worlds.rs"]
+#[path = "../../../../packaging/android/test-support/launcher-logic/src/worlds.rs"]
 mod worlds;
 ''', encoding='utf-8')
     subprocess.run(['cargo', 'test', '--manifest-path', str(root / 'Cargo.toml')],

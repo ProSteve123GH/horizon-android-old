@@ -13,15 +13,21 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,12 +65,28 @@ fun openAllFilesSettings(context: Context): Boolean {
         Uri.parse("package:${context.packageName}"),
     )
     if (runCatching { context.startActivity(intent) }.isFailure) {
-        return runCatching {
-            context.startActivity(Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS))
-        }.isSuccess
+        return openApplicationsSettings(context)
     }
     return true
 }
+
+/** The system app list, the last fallback when a per-app settings page is missing. */
+fun openApplicationsSettings(context: Context): Boolean = runCatching {
+    context.startActivity(Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS))
+}.isSuccess
+
+/**
+ * This app's own settings page, where Android lists All files access under Permissions;
+ * falls back to the application list when even that page cannot be opened.
+ */
+fun openAppSettings(context: Context): Boolean = runCatching {
+    context.startActivity(
+        Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${context.packageName}"),
+        ),
+    )
+}.isSuccess || openApplicationsSettings(context)
 
 /** The one shared folder, for every build: the dev/release distinction is gone. */
 fun sharedStorageDir(): java.io.File =
@@ -80,7 +102,12 @@ fun StorageAccessGate(onRecheck: () -> Unit) {
     }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(
-            Modifier.fillMaxSize().padding(horizontal = 28.dp),
+            // Clear of the system bars, and scrollable so the explanation and both buttons
+            // stay reachable in landscape, at large font scales or on short screens.
+            Modifier.fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 28.dp, vertical = 32.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -126,6 +153,10 @@ fun StorageAccessGate(onRecheck: () -> Unit) {
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.error,
                 )
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = { if (openAppSettings(context)) error = false }) {
+                    Text(stringResource(R.string.gate_open_app_settings))
+                }
             }
             Spacer(Modifier.height(16.dp))
             Text(

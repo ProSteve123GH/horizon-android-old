@@ -32,12 +32,12 @@ ureq = { version = "2", default-features = false, features = ["tls", "json"] }
 zip = { version = "=2.4.2", default-features = false, features = ["deflate"] }
 horizon-mods = { path = "../../../crates/horizon-mods", default-features = false, features = ["index"] }
 ''', encoding='utf-8')
-    browser = (ROOT / 'launcher/src/browser.rs').read_text(encoding='utf-8')
+    browser = (ROOT / 'packaging/android/test-support/launcher-logic/src/browser.rs').read_text(encoding='utf-8')
     browser = browser[browser.index('use serde::'):browser.index('#[cfg(test)]')]
     start = browser.index('/// The sources this launcher uses:')
     end = browser.index('/// How well a project', start)
     browser = browser[:start] + browser[end:]
-    manifest = (ROOT / 'launcher/src/browser/installed.rs').read_text(encoding='utf-8')
+    manifest = (ROOT / 'packaging/android/test-support/launcher-logic/src/browser/installed.rs').read_text(encoding='utf-8')
     manifest = manifest[manifest.index('const MANIFEST:'):manifest.index('/// One file to install:')]
 
     def module(name, path):
@@ -55,11 +55,11 @@ mod proxy { pub fn spec_for(_: &str) -> Option<String> { None } }
 '''
     source += module('content_files', 'crates/horizon-client/src/content_files.rs')
     source += 'pub mod browser {\n' + browser
-    source += module('details', 'launcher/src/browser/details.rs')
-    source += module('download', 'launcher/src/browser/download.rs')
-    source += module('modrinth', 'launcher/src/browser/modrinth.rs')
-    for name, path, constant in [('horizon', 'launcher/src/browser/horizon.rs', 'LOADER'),
-                                 ('java', 'launcher/src/browser/java.rs', 'LOADERS')]:
+    source += module('details', 'packaging/android/test-support/launcher-logic/src/browser/details.rs')
+    source += module('download', 'packaging/android/test-support/launcher-logic/src/browser/download.rs')
+    source += module('modrinth', 'packaging/android/test-support/launcher-logic/src/browser/modrinth.rs')
+    for name, path, constant in [('horizon', 'packaging/android/test-support/launcher-logic/src/browser/horizon.rs', 'LOADER'),
+                                 ('java', 'packaging/android/test-support/launcher-logic/src/browser/java.rs', 'LOADERS')]:
         line = next(line for line in (ROOT / path).read_text(encoding='utf-8').splitlines()
                     if line.startswith(f'pub const {constant}:'))
         source += f'pub mod {name} {{ {line} }}\n'
