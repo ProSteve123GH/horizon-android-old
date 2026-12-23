@@ -696,6 +696,8 @@ impl<'a> Ui<'a> {
 /// `onSurface` wordmark and `onSurfaceVariant` console lines.
 const BOOT_TEXT: u32 = color::hex(0xF5F2FC, 255);
 const BOOT_LOG: u32 = color::hex(0xCAC4D0, 255);
+/// The boot screen accent colour used for the H‑mark crossbar.
+const BOOT_ACCENT: u32 = color::hex(0xCFBCFF, 255);
 
 /// The boot screen while the menu is not ready yet: the wordmark centred on
 /// pure black and the console's last lines at the bottom right, as the
@@ -718,19 +720,136 @@ pub fn draw_boot(atlas: &HudAtlas, batch: &mut HudBatch, logs: &[String]) {
 /// The wordmark with its tagline, centred.
 fn wordmark(atlas: &HudAtlas, batch: &mut HudBatch) {
     let mut ui = Ui::new(atlas, batch, (0.0, 0.0));
-    let size = (ui.w / 16.0).clamp(display(), 96.0);
-    let small = (size * 0.25).clamp(micro(), 18.0);
-    let block = size * 1.45 + small * 0.6 + small * 1.5;
-    let top = (ui.h - block) / 2.0;
-    ui.text_centered(Face::SemiBold, size, ui.w / 2.0, top, BOOT_TEXT, "Horizon");
-    ui.text_centered(
-        Face::Mono,
-        small,
-        ui.w / 2.0,
-        top + size * 1.45 + small * 0.6,
-        BOOT_LOG,
-        "Rust based minecraft client",
+    let title = (ui.w / 16.0).clamp(display(), 96.0);
+    let sub = (title * 0.22).clamp(micro(), 18.0);
+
+    // Platform-specific subtitle: "Android" on Android, original tagline elsewhere.
+    let platform_line = if cfg!(target_os = "android") {
+        "Android"
+    } else {
+        "Rust based minecraft client"
+    };
+
+    // Measure the title and subtitle so we can size the brand block.
+    let title_w = ui.measure(Face::SemiBold, title, "Horizon");
+    let sub_w = ui.measure(Face::Mono, sub, &platform_line);
+
+    // H-mark size from the 16-unit design, scaled by the title font size.
+    let mark = title * 0.9;
+    let gap = title * 0.28;
+    let text_w = title_w.max(sub_w);
+    let block_w = mark + gap + text_w;
+    let left = (ui.w - block_w) / 2.0;
+
+    // Vertical positioning.
+    // Text block height = title line box (1.45×title) + subtitle line box (1.45×sub).
+    let block_h = title * 1.45 + sub * 1.45;
+    let top = (ui.h - block_h) / 2.0 - sub * 1.6;
+
+    // --- Draw the H mark ---
+    // Helper: u = size/16; for sx in [4.0, 10.0]:
+    //   raw_fill(x+sx*u, y+3u, x+(sx+2)u, y+7u, BOOT_TEXT)
+    //   raw_fill(..., y+8u .. y+12u, reflected)
+    //   crossbar: raw_fill(x+1u, y+7u, x+15u, y+8u, BOOT_ACCENT)
+    let u = mark / 16.0;
+    let h_x = left;
+    let h_y = top + (block_h - mark) / 2.0;
+
+    // Lower stem (sx=4) and upper stem (sx=4) - BOOT_TEXT.
+    ui.raw_fill(
+        h_x + 4.0 * u,
+        h_y + 3.0 * u,
+        h_x + 6.0 * u,
+        h_y + 7.0 * u,
+        BOOT_TEXT,
     );
+    // Upper stem (sx=4) - reflected.
+    ui.raw_fill(
+        h_x + 4.0 * u,
+        h_y + 8.0 * u,
+        h_x + 6.0 * u,
+        h_y + 12.0 * u,
+        color::hex(0xF5F2FC, 92),
+    );
+    // Lower stem (sx=10) - BOOT_TEXT.
+    ui.raw_fill(
+        h_x + 10.0 * u,
+        h_y + 3.0 * u,
+        h_x + 12.0 * u,
+        h_y + 7.0 * u,
+        BOOT_TEXT,
+    );
+    // Upper stem (sx=10) - reflected.
+    ui.raw_fill(
+        h_x + 10.0 * u,
+        h_y + 8.0 * u,
+        h_x + 12.0 * u,
+        h_y + 12.0 * u,
+        color::hex(0xF5F2FC, 92),
+    );
+
+    // Crossbar (x=1..15, y=7): accent colour.
+    ui.raw_fill(
+        h_x + 1.0 * u,
+        h_y + 7.0 * u,
+        h_x + 15.0 * u,
+        h_y + 8.0 * u,
+        BOOT_ACCENT,
+    );
+
+    // --- Draw "Horizon" title ---
+    // Title placed after the H mark + gap, at the top of the brand block.
+    let title_x = left + mark + gap;
+    let title_y = top;
+
+    ui.text(Face::SemiBold, title, title_x, title_y, BOOT_TEXT, "Horizon");
+
+    // --- Draw platform line subtitle ---
+    let subtitle_x = left + mark + gap;
+    let subtitle_y = top + title * 1.45;
+
+    ui.text(Face::Mono, sub, subtitle_x, subtitle_y, BOOT_LOG, &platform_line);
+
+    // --- Draw the pill below the brand block ---
+    let pill_text = "The Game is Starting";
+    let pill_size = sub * 1.1;
+    let tw = ui.measure(Face::SemiBold, pill_size, pill_text);
+    let icon_r = pill_size * 0.5;
+    let icon_gap = pill_size * 0.45;
+    let side = pill_size * 1.2;
+
+    let pill_w = side + icon_r * 2 + icon_gap + tw + side;
+    let pill_h = pill_size * 2.2;
+    let pill_x = (ui.w - pill_w) / 2.0;
+    let pill_y = top + block_h + pill_size * 2.0;
+
+    // Pill colour: light lavender.
+    let pill_fill = color::hex(0xE8DEF8, 255);
+
+    // Draw the rounded pill.
+    ui.rounded(pill_x, pill_y, pill_w, pill_h, pill_h / 2.0, pill_fill);
+
+    // Draw "The Game is Starting" text on the pill, right-aligned from a sparkle icon.
+    // Draw "The Game is Starting" on the pill, after a thin 4-point sparkle.
+    let dark = color::hex(0x1D192B, 255);
+    let sx = pill_x + side + icon_r;
+    let sy = pill_y + pill_h / 2.0;
+    // The sparkle: a tapered horizontal bar crossed with a tapered vertical one.
+    for step in 0..7 {
+        let t = (step as f32 + 0.5) / 7.0 * 2.0 - 1.0;
+        let half = (1.0 - t.abs()) * icon_r * 0.25;
+        let y = sy + t * icon_r;
+        ui.raw_fill(sx - half, y - 0.5, sx + half, y + 0.5, dark);
+        let x = sx + t * icon_r;
+        ui.raw_fill(x - 0.5, sy - half, x + 0.5, sy + half, dark);
+    }
+
+    // Text baseline: centered vertically in the pill, with sparkle offset.
+    let text_x = sx + icon_r * 2.0 + icon_gap;
+    let text_y = pill_y + (pill_h - pill_size) / 2.0;
+
+    ui.text(Face::SemiBold, pill_size, text_x, text_y, dark, pill_text);
+
     ui.finish();
 }
 
@@ -879,6 +998,22 @@ mod tests {
             "the wordmark straddles the centre"
         );
         assert!(((min + max) / 2.0 - batch.width / 2.0).abs() < 1.0);
+        // Assert the pill horizontal extent is centred
+        let pill_color = 0xFFE8DEF8u32;
+        let pill_vertices: &[_] = batch
+            .vertices
+            .iter()
+            .filter(|v| *v.color == pill_color)
+            .collect::<Vec<_>>()
+            .as_slice();
+        if !pill_vertices.is_empty() {
+            let (min, max) = pill_vertices
+                .iter()
+                .map(|v| v.pos[0])
+                .fold((f32::MAX, f32::MIN), |(a, b), x| (a.min(x), b.max(x)));
+            assert!(((min + max) / 2.0 - batch.width / 2.0).abs() < 1.0, "the pill is centred");
+        }
+
 
         let long = "[12:34:56] [Render thread/INFO]: Horizon: resources loaded in 1.0s; 1240 block states, 1500 items, 62 biomes; 8 worker threads".to_owned();
         let mut batch = HudBatch::new([1280, 720]);

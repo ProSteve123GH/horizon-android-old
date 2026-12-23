@@ -272,6 +272,7 @@ private fun AccountRow(state: Snapshot, onClick: () -> Unit) {
     val profile = account.profile
     val label = when {
         profile != null && profile.isNotBlank() -> profile
+        account.offlineName.isNotBlank() -> stringResource(R.string.play_account_offline, account.offlineName)
         account.signedIn && account.status.isNotBlank() -> account.status
         account.signedIn -> stringResource(R.string.play_account_signed_in)
         else -> stringResource(R.string.play_account_signed_out)

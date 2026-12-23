@@ -16,6 +16,7 @@
     <string name="play_installing_line">%1$s · %2$d%%</string>
     <string name="play_account_signed_in">Signed in</string>
     <string name="play_account_signed_out">Not signed in</string>
+    <string name="play_account_offline">%1$s · Offline</string>
     <string name="play_step_open_world">Open a world or join a Java server.</string>
     <string name="play_step_touch">Set up touch controls in Options › Controls.</string>
     <string name="play_step_content">Find packs, shaders and mods in the Content tabs.</string>

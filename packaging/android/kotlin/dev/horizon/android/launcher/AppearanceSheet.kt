@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.Log
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -470,47 +471,90 @@ private fun decodeBackground(path: String, maxDimension: Int): Bitmap? {
  * owns this bounded copy, so a later move/delete of the original cannot break
  * the launcher and decoding never allocates the original image at full size.
  */
+/** * Copy and downscale a picked image while the picker is still fresh. The app * owns this bounded copy, so a later move/delete of the original cannot break * the launcher and decoding never allocates the original image at full size. * * The picked stream is opened once and copied to a partial file; bounds and * the sampled bitmap are then decoded from that file, so content providers * are only ever opened a single time. *//**
+ * Copy and downscale a picked image while the picker is still fresh. The app
+ * owns this bounded copy, so a later move/delete of the original cannot break
+ * the launcher and decoding never allocates the original image at full size.
+ *
+ * The picked stream is opened once and copied to a partial file; bounds and
+ * the sampled bitmap are then decoded from that file, so content providers
+ * are only ever opened a single time.
+ */
 suspend fun importLauncherBackground(context: Context, uri: Uri): Result<Unit> =
     withContext(Dispatchers.IO) {
         val partial = File(context.filesDir, "launcher-background.partial")
+        val jpg = File(context.filesDir, "launcher-background.jpg")
         runCatching {
             val resolver = context.contentResolver
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            resolver.openInputStream(uri)?.use {
-                BitmapFactory.decodeStream(it, null, bounds)
-            } ?: error("The selected image could not be opened")
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            // Open the picked URI once and copy to the partial file (max 64 MiB).
+            val input = resolver.openInputStream(uri) ?: error("The selected image could not be opened")
+            try {
+                // Copy with a 64 MiB limit so we don't OOM on large images.
+                val out = partial.outputStream()
+                val buf = ByteArray(1 << 16)
+                var total = 0L
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    out.write(buf, 0, n)
+                    total += n
+                    if (total > 1L << 26) { // 64 MiB
+                        error("The selected image is too large")
+                    }
+                }
+                out.close()
+            } finally {
+                try { input.close() } catch (_: Exception) /* ignore */
+            }
+            if (partial.length() <= 0) error("The selected file is empty")
+
+            // Decode bounds from the partial file (single open, no URI re-use).
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(partial.path, boundsOpts)
+            if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) {
                 error("The selected file is not a supported image")
             }
 
+            // Compute inSampleSize so the decoded bitmap fits within 1600x1600.
             var sample = 1
-            while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) {
+            while (boundsOpts.outWidth / sample > 1600 || boundsOpts.outHeight / sample > 1600) {
                 sample *= 2
                 if (sample > 1 shl 14) error("The selected image is too large")
             }
-            val options = BitmapFactory.Options().apply {
+            val decodeOpts = BitmapFactory.Options().apply {
                 inSampleSize = sample
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
-            val bitmap = resolver.openInputStream(uri)?.use {
-                BitmapFactory.decodeStream(it, null, options)
-            } ?: error("The selected image could not be decoded")
+            val bitmap = BitmapFactory.decodeFile(partial.path, decodeOpts)
+            if (bitmap == null) error("The selected image could not be decoded")
+
+            // Compress as JPEG quality 90 into the final file atomically.
             try {
-                partial.outputStream().buffered().use { output ->
-                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, output)) {
+                val tmp = File(context.filesDir, "launcher-background.tmp")
+                tmp.outputStream().buffered().use { out ->
+                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)) {
                         error("The selected image could not be saved")
                     }
                 }
                 Files.move(
-                    partial.toPath(),
-                    File(context.filesDir, "launcher-background.jpg").toPath(),
+                    tmp.toPath(),
+                    jpg.toPath(),
                     StandardCopyOption.REPLACE_EXISTING,
                 )
-                Unit
-            } finally {
                 bitmap.recycle()
+                // Clean up partial on success (it's no longer needed).
+                partial.delete()
+                Unit
+            } catch (e: Exception) {
+                // Ensure temp files are deleted on any failure.
+                try { tmp.delete() } catch (_: Exception) /* ignore */
+                try { partial.delete() } catch (_: Exception) /* ignore */
+                throw e
+            }.onFailure { e ->
+                // Log the actual failure reason so it's visible in Logcat for debugging.
+                Log.e("Horizon", "background import failed", e)
+                // Delete partial temp file if it still exists.
+                partial.delete()
             }
-        }.onFailure {
-            partial.delete()
         }
     }

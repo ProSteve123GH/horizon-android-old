@@ -139,7 +139,11 @@ private fun AccountForm(account: Account, elyOpen: Boolean, onEly: () -> Unit, o
         modifier = Modifier.fillMaxWidth(),
         label = "account-form",
     ) { open ->
-        if (open) ElyForm(account, onBack = onBack) else AccountSignIn(account, onEly = onEly)
+        if (open) ElyForm(account, onBack = onBack) else Column(
+            Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(HorizonSpacing.md),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) { AccountSignIn(account, onEly = onEly) }
     }
 }
 
