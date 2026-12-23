@@ -53,6 +53,8 @@ pub const MAX_NAME: usize = 32;
 /// The player-chosen name, stored beside the instance's saves.
 pub const NAME_FILE: &str = "android-profile-name.txt";
 /// Stable identity marker; folder names are user-editable and are not IDs.
+// The storage contract for instance identity, read by tools/test_android_instances.py.
+#[allow(dead_code)]
 pub const ID_FILE: &str = crate::shared_storage::PROFILE_ID_FILE;
 /// When the instance last started the game, as Unix seconds.
 const PLAYED_FILE: &str = "android-profile-played.txt";
@@ -139,6 +141,8 @@ pub fn canonical_path(home: &Path, id: u32, name: &str) -> Result<PathBuf, Strin
     crate::shared_storage::canonical_profile_dir(home, id, name)
 }
 
+// The storage contract for instance identity, read by tools/test_android_instances.py.
+#[allow(dead_code)]
 pub fn profile_id(dir: &Path) -> Option<u32> {
     crate::shared_storage::read_profile_id(dir)
 }

@@ -202,7 +202,6 @@ pub fn create(home: &Path, selection: &Value, destination: &Path) -> Result<Stri
     let path = destination.join(archive_name(&format!("{}-{}", now_millis(), sequence)));
     let file = File::create(&path).map_err(|e| format!("Cannot create the backup: {e}"))?;
     let mut out = GzEncoder::new(file, Compression::default());
-    let mut bytes = 0u64;
     for (source, name) in jobs {
         let directory = source.is_dir();
         let size = if directory {
@@ -215,7 +214,6 @@ pub fn create(home: &Path, selection: &Value, destination: &Path) -> Result<Stri
         let head = header(&name, size, directory)?;
         out.write_all(&head)
             .map_err(|e| format!("Cannot write the backup header: {e}"))?;
-        bytes += size;
         if !directory {
             let mut input =
                 File::open(&source).map_err(|e| format!("Cannot open {}: {e}", source.display()))?;

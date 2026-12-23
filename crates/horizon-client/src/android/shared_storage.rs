@@ -272,6 +272,7 @@ pub fn controls_profile_dir(home: &Path, stable_id: u32) -> PathBuf {
     }
 }
 
+#[cfg(test)]
 pub fn ensure_controls_profile_dir(home: &Path, stable_id: u32) -> std::io::Result<PathBuf> {
     let root = resolve(home);
     if !is_real_dir(&root) {

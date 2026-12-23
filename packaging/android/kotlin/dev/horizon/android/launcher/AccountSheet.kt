@@ -329,6 +329,8 @@ private fun ElyForm(account: Account, onBack: () -> Unit) {
 private fun AccountIdentity(state: Snapshot, actions: LauncherActions) {
     val account = state.account
     val playerDefault = stringResource(R.string.account_player_default)
+    val offlineNameTitle = stringResource(R.string.account_offline_name_title)
+    val offlineNameHint = stringResource(R.string.account_offline_name_hint)
     Avatar(account, 64.dp)
     Text(
         account.profile ?: state.config.name.ifBlank { playerDefault },
@@ -391,9 +393,9 @@ private fun AccountIdentity(state: Snapshot, actions: LauncherActions) {
             onClick = {
                 actions.edit(
                     "name",
-                    stringResource(R.string.account_offline_name_title),
+                    offlineNameTitle,
                     "",
-                    stringResource(R.string.account_offline_name_hint),
+                    offlineNameHint,
                 )
             },
             contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
