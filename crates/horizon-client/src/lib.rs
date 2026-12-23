@@ -85,9 +85,9 @@ mod device_preferences;
 #[cfg_attr(target_os = "android", allow(dead_code))]
 mod backend {
     pub const VERSION: &str = if crate::PUBLIC_BUILD {
-        "0.7.7"
+        "1.0.0"
     } else {
-        "0.7.7-dev"
+        "1.0.0-dev"
     };
     static HOME: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
     pub fn initialize(home: std::path::PathBuf) {
