@@ -586,10 +586,12 @@ private fun LauncherContent(
                     GameFilesScreen(root = root, onBack = { overlay = Overlay.None })
                 }
             }
-            is Overlay.TouchEditor -> TouchLayoutEditor(
-                profileId = o.profileId,
-                onDismiss = { overlay = Overlay.None },
-            )
+            is Overlay.TouchEditor -> Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+                TouchLayoutEditor(
+                    profileId = o.profileId,
+                    onDismiss = { overlay = Overlay.None },
+                )
+            }
             Overlay.Backup -> BackupSheet(onDismiss = { overlay = Overlay.None })
             Overlay.Servers -> ServersSheet(onDismiss = { overlay = Overlay.None }, onPlay = onPlay)
             Overlay.Appearance -> AppearanceSheet(
