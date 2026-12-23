@@ -14,7 +14,6 @@ use std::{
 /// Horizon's registry; `HORIZON_MOD_INDEX` points elsewhere (a local file
 /// for trials, whose files may then be `file://`), as for the launcher.
 pub const INDEX_URL: &str = "https://horizon-rust.github.io/horizon-mods/index.json";
-const MAX_INDEX: u64 = 16 << 20;
 
 /// An extra that is an official mod now.
 #[derive(Debug, PartialEq)]
@@ -133,7 +132,7 @@ fn get(url: &str, local: bool, max: u64) -> Result<Vec<u8>, String> {
             .map_err(|e| format!("{url}: {e}"))?;
         response
             .into_reader()
-            .take(max + 1)
+            .take(max.saturating_add(1))
             .read_to_end(&mut out)
             .map_err(|e| e.to_string())?;
     } else {
@@ -154,12 +153,8 @@ fn get(url: &str, local: bool, max: u64) -> Result<Vec<u8>, String> {
 pub fn fetch_index() -> Result<Index, String> {
     let at = location();
     let local = !at.starts_with("https://");
-    let text = String::from_utf8(get(&at, local, MAX_INDEX)?).map_err(|e| e.to_string())?;
-    if local {
-        Index::parse_local(&text)
-    } else {
-        Index::parse(&text)
-    }
+    let get = |url: &str, max: u64| get(url, local, max);
+    horizon_mods::index::dist::load(&at, &get).map(|(index, _)| index)
 }
 
 /// Installs `m` into the game folder `dir` (where `options.txt` is), for a

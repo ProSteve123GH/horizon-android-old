@@ -14,7 +14,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Where the registry publishes its index (GitHub Pages of horizon-rust/horizon-mods).
+/// Where the registry published its index before its signed list (GitHub Pages of
+/// horizon-rust/horizon-mods): the fallback when the list can't be read.
 pub const INDEX_URL: &str = "https://horizon-rust.github.io/horizon-mods/index.json";
 /// The registry's pages on the website, `<SITE>/<id>`.
 const SITE: &str = "https://playhorizon.dev/mods";
@@ -111,27 +112,36 @@ pub fn index() -> Result<Arc<Index>, String> {
 
 fn fetch_index() -> Result<(Index, String), String> {
     use std::io::Read;
-    let at = location();
-    let text = if at.starts_with("https://") {
-        let response = download::agent(&at).get(&at).call().map_err(|e| match e {
+    let get = |url: &str, max: u64| -> Result<Vec<u8>, String> {
+        let response = download::agent(url).get(url).call().map_err(|e| match e {
             ureq::Error::Status(code, _) => format!("The mod registry answered {code}."),
             ureq::Error::Transport(t) => format!("The mod registry can't be reached: {t}"),
         })?;
-        let mut text = String::new();
+        let mut bytes = Vec::new();
         response
             .into_reader()
-            .take(MAX_INDEX)
-            .read_to_string(&mut text)
+            .take(max.saturating_add(1))
+            .read_to_end(&mut bytes)
             .map_err(|e| e.to_string())?;
-        text
-    } else {
-        fs::read_to_string(&at).map_err(|e| format!("{at}: {e}"))?
+        if bytes.len() as u64 > max {
+            return Err(format!("The mod registry's answer is over {max} bytes."));
+        }
+        Ok(bytes)
     };
-    let index = match local() {
-        true => Index::parse_local(&text)?,
-        false => Index::parse(&text)?,
-    };
-    Ok((index, text))
+    let at = location();
+    // HORIZON_MOD_INDEX (a file or an https:// address, for a test registry) is read
+    // alone; otherwise the signed list, falling back to the plain index at INDEX_URL.
+    match std::env::var("HORIZON_MOD_INDEX")
+        .ok()
+        .filter(|v| !v.is_empty())
+    {
+        Some(_) => horizon_mods::index::dist::load(&at, &get),
+        None => horizon_mods::index::dist::load_or_legacy(
+            horizon_addresses::MOD_REGISTRY_LIST,
+            INDEX_URL,
+            &get,
+        ),
+    }
 }
 
 /// A project's ratings: 1 to 5 stars, their mean and how many.

@@ -28,8 +28,6 @@ pub const CACHE: &str = "mod-browser/horizon-index.json";
 pub const MANIFEST: &str = "mod-browser.json";
 /// Where a download waits for its checks.
 const DOWNLOADS: &str = "mod-browser/downloads";
-/// Larger than any index should be.
-const MAX_INDEX: u64 = 16 << 20;
 /// The game asks the registry by this name.
 const AGENT: &str = concat!(
     "horizon-rust/horizon/",
@@ -59,7 +57,28 @@ pub fn load_index(home: &Path, at: &str) -> Result<Index, String> {
         true => Index::parse_local(text),
         false => Index::parse(text),
     };
-    let fetched = fetch_text(at).and_then(|text| parse(&text).map(|index| (index, text)));
+    let get = |url: &str, max: u64| -> Result<Vec<u8>, String> {
+        let response = ureq::get(url)
+            .set("User-Agent", AGENT)
+            .call()
+            .map_err(|e| match e {
+                ureq::Error::Status(code, _) => format!("the mod registry answered {code}"),
+                ureq::Error::Transport(t) => format!("the mod registry can't be reached: {t}"),
+            })?;
+        let mut body = Vec::new();
+        response
+            .into_reader()
+            .take(max.saturating_add(1))
+            .read_to_end(&mut body)
+            .map_err(|e| e.to_string())?;
+        if body.len() as u64 > max {
+            return Err(format!("{url} is larger than expected"));
+        }
+        Ok(body)
+    };
+    // A signed list's address or a plain index; a local test registry is read as
+    // a file, its files may then be `file://` paths.
+    let fetched = horizon_mods::index::dist::load(at, &get);
     let cache = home.join(CACHE);
     match fetched {
         Ok((index, text)) => {
@@ -74,26 +93,6 @@ pub fn load_index(home: &Path, at: &str) -> Result<Index, String> {
             parse(&kept).map_err(|_| e)
         }
     }
-}
-
-fn fetch_text(at: &str) -> Result<String, String> {
-    if !at.starts_with("https://") {
-        return fs::read_to_string(at).map_err(|e| format!("{at}: {e}"));
-    }
-    let response = ureq::get(at)
-        .set("User-Agent", AGENT)
-        .call()
-        .map_err(|e| match e {
-            ureq::Error::Status(code, _) => format!("the mod registry answered {code}"),
-            ureq::Error::Transport(t) => format!("the mod registry can't be reached: {t}"),
-        })?;
-    let mut text = String::new();
-    response
-        .into_reader()
-        .take(MAX_INDEX)
-        .read_to_string(&mut text)
-        .map_err(|e| e.to_string())?;
-    Ok(text)
 }
 
 /// Whether version `v` is a `.hmod` with code: the game doesn't run those any

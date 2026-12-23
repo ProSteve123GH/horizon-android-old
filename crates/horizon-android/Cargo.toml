@@ -60,6 +60,7 @@ winit = { version = "0.30.13", features = ["android-native-activity"] }
 pollster = "0.4"
 bytemuck = { version = "1.24", features = ["derive"] }
 glam = "0.30"
+horizon-addresses = { path = "../horizon-addresses" }
 png = "0.18"
 sha2 = "0.10.9"
 serde = { version = "1", features = ["derive"] }

@@ -1737,6 +1737,7 @@ dependencies = [
  "flate2",
  "getrandom 0.3.4",
  "glam",
+ "horizon-addresses",
  "horizon-anticheat",
  "horizon-assets",
  "horizon-bench",
@@ -2206,6 +2207,7 @@ dependencies = [
 name = "horizon-mods"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "horizon-shader-api",
  "log",
  "minisign-verify",
