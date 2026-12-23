@@ -24,13 +24,14 @@ Device capture of a Java multiplayer lobby, with the debug overlay left visible:
 
 - **Native Android game client.** Rust game runtime using wgpu, with Vulkan rendering paths and experimental OpenGL ES support.
 - **Four touch-control schemes.** Joystick or D-pad movement, each with tap-to-interact or crosshair aiming. Customize button positions, sizes, opacity, handedness and layout profiles.
-- **A dedicated Android launcher.** Jetpack Compose interface for installation, world and instance management, saved servers, skins, packs, shaders, mods, settings and diagnostics.
+- **A dedicated Android launcher.** Jetpack Compose interface for installation, world and instance management, saved servers, skins, packs, shaders, mods, settings and diagnostics, drawn in the **Horizon Deck** design: shared design tokens, flat tonal surfaces and a reorganized settings experience.
 - **Minecraft installation and repair.** Download Minecraft Java 26.3 directly on the device, or import an existing 26.3 installation from a folder or ZIP. Downloads are verified against pinned hashes and can be reused after interruption.
 - **Worlds and instances.** Manage separate instances and their worlds, settings, mods, resource packs and shader packs. Browse, rename, duplicate, launch and delete worlds.
 - **Graphics and performance controls.** Rendering-mode selection, resolution scaling, frame limits, per-instance performance presets, optional display-refresh requests and Android performance hints on supported devices.
 - **Input and accessibility.** Touch, physical keyboard and mouse input, configurable keypad controls, orientation options, HUD margins and gyroscope aiming where available.
 - **Sound and device integration.** AAudio playback, Android vibration, screenshots with a gallery, and Android Keystore-backed storage for saved account credentials.
-- **Horizon content mods.** Sandboxed `.hmod` content support on 64-bit builds. Resource packs and shader packs can also be installed through the launcher.
+- **Game files on shared storage.** Keep the player-facing files (instances and worlds, mods, packs, settings, saved servers, screenshots and shareable reports) in a `Horizon-Android` folder on internal storage, or move them back to app storage; the move copies, byte-compares and only then deletes the originals. Selective `.tar.gz` backups and restores cover instances, controls, launcher settings, screenshots and reports.
+- **Horizon content mods.** Sandboxed `.hmod` content support on 64-bit builds. Launcher registry browsing reads Horizon's signed mod-registry list, pinned by content hash, and falls back to the legacy index if it cannot be fetched. Resource packs and shader packs can also be installed through the launcher.
 
 See [Android feature support](docs/android-features.md) for the detailed implementation and remaining platform work.
 
@@ -86,7 +87,7 @@ Other ABI values are `armeabi-v7a`, `x86` and `x86_64`. See the [Android build g
 
 ## Development and contributions
 
-This repository is an unofficial Android fork of [Vasysik/horizon-android](https://github.com/Vasysik/horizon-android), which packages the [Horizon Rust engine](https://github.com/horizon-rust/horizon). The fork preserves upstream authorship and history while maintaining Android-specific launcher, input, storage and platform integration.
+Horizon Android is an unofficial Android port in a lineage that starts with the [Horizon engine](https://github.com/horizon-rust/horizon), the Rust reimplementation of Minecraft: Java Edition. [Vasysik/horizon-android](https://github.com/Vasysik/horizon-android) is the earlier Android packaging effort this fork builds on as its reference and predecessor; this fork preserves upstream authorship and history while maintaining Android-specific launcher, input, storage and platform integration.
 
 Contributions are welcome. Useful areas include touch input, accessibility, Android lifecycle and save recovery, hardware controllers, graphics-driver compatibility, profiling and device testing. Please include the device model, Android version, ABI, renderer, resolution scale, render distance and APK/source version in reproducible reports. Do not attach account tokens, session files, signing keys or complete app data.
 

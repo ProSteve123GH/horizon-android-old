@@ -67,7 +67,11 @@ directly and returns to the launcher when the player leaves the game.
 - **Mods:** import Horizon `.hmod` content/WASM packages and native source
   bundles using the catalog, picker or a direct HTTPS URL on 64-bit builds.
   Native source is stored and labeled but is not compiled or executed on
-  Android.
+  Android. The catalog index is fetched from Horizon's signed list at
+  dl.playhorizon.dev/dist/registry.json, which pins the index by SHA-256, with
+  the legacy horizon-rust.github.io/horizon-mods list as fallback; mod files
+  download from the URLs the index itself gives. The registry's source
+  repository is [gitlab.com/horizon-rust/horizon-mods](https://gitlab.com/horizon-rust/horizon-mods).
 - **Packs:** find and install resource packs with checksum verification.
 - **Shaders:** find and install shader packs.
 - **Installed:** identify content/WASM and native source mods, enable or
@@ -284,6 +288,14 @@ denying it keeps the Game files screen fully working as before. The move happens
 after you grant the access Android shows in system settings: All files access
 on Android 11 and newer, or the legacy storage permission on Android 9 and 10.
 **Move back to app storage** reverses the move from the same chooser.
+
+The storage dialog keeps the recommended action in front. When the shared
+folder already holds files, **Back up and use this folder** is the emphasized
+choice and **Grant access and move files** stays available below it. While files
+move, the dialog shows a percentage next to the progress bar, and the restore
+list labels each backup with a friendly date beside its raw file name. Before
+Android's all-files prompt, one line explains that Horizon needs the access only
+for the shared game folder.
 
 | Moves to shared storage | Stays private |
 | --- | --- |

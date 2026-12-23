@@ -1,6 +1,6 @@
 # Android feature implementation progress
 
-Last updated: 2026-11-05 UTC
+Last updated: 2026-12-23 UTC
 
 Roadmap: `umm/01.md` … `umm/12.md`, in numerical order. The extra CI-speed and
 Game Files storage requests are recorded separately below.
@@ -28,6 +28,35 @@ Stack order: `dev/android-feature-01-instance-manager` →
 `dev/android-feature-04-server-manager` → `dev/android-feature-05-customizable-launcher` →
 `dev/android-feature-06-screenshot-gallery`.
 Feature 07 starts from the Feature 06 branch.
+
+## Launcher overhaul and registry migration (December 2026)
+
+Everything below this section is the historical feature log: each roadmap
+feature is recorded as it was delivered, and those entries are kept as
+written.
+
+- **Horizon Deck launcher overhaul** on `dev/android-launcher-overhaul`:
+  shared design tokens and controls (`HorizonSizes`, `HorizonElevation`,
+  spacing and shape scales), a calmer shell with flat navigation, a rebuilt
+  Play dashboard, search-first content and gallery screens, a reorganized
+  settings experience, consistent library sheets and refreshed account,
+  appearance and touch editors. Launcher copy moved into the values XML.
+  The main slice is commit `ec4f6ed5d9`, followed by the compile-error and
+  warning cleanup `4aa7f3a227`.
+- **Touch-layout editor background**: commit `0633eb0727` wraps the editor in
+  an opaque surface like the game files overlay. A device screen recording
+  showed the editor drawn directly over Settings, with two headers and back
+  arrows colliding and its controls sitting on settings rows.
+- **Launcher fixes** continued on the branch: storage dialog improvements,
+  snackbar and call-to-action behaviour, content loading states, the footer
+  and light-theme contrast.
+- **Mod-registry signed-list migration (design)**: the registry list moves to
+  Horizon's signed list at `https://dl.playhorizon.dev/dist/registry.json`,
+  whose entries pin each file as `objects/<sha256>`; the registry repository
+  is now hosted on GitLab. The legacy GitHub Pages index stays as the
+  fallback when the signed list cannot be fetched. `FILE_HOST`
+  (`crates/horizon-mods/src/index.rs`) is unchanged for now because the file
+  paths under `dl` returned 404 at the time of writing.
 
 ## Feature 01: Instance Manager
 
@@ -369,6 +398,7 @@ go through CI.
 
 ## Next step
 
-1. Feature 06 is complete; the branch is green and its APK was checked.
-2. Start Feature 07 (Advanced Touch Control Editor) from
-   `dev/android-feature-06-screenshot-gallery`.
+1. Merge `dev/android-launcher-overhaul` into `android` after review.
+2. Remaining platform work: Microsoft production account approval and
+   hardware gamepad support; the roadmap features still marked PENDING in the
+   Summary remain open.

@@ -62,9 +62,11 @@ To play, use the launcher; the project site is [playhorizon.dev](https://playhor
 
 ## Android
 
-- [Android guide](android.md): install, touch controls, accounts, rendering, builds and checks.
+- [Android guide](android.md): install, the Horizon Deck launcher, touch controls, accounts, game files location, rendering, builds and checks.
+- [Android feature support](android-features.md): what each Horizon feature does on Android and what platform work remains.
 - [Minecraft installation import](android-minecraft-import.md): reuse a 26.3 folder or ZIP, what is verified, and repair.
-- [Fork notes](android-fork.md): Compose launcher, PR #56 status, package identity and gaps.
+- [Game files location](android-game-files.md): shared storage or app storage, what moves, backups and recovery.
+- [Fork notes](android-fork.md): the Compose launcher, the fork's lineage from Vasysik/horizon-android, package identity and gaps.
 - [Development APKs](android-dev-builds.md): CI builds, signing and artifact retrieval.
 - [Upstream sync](android-upstream-sync.md): merging the Android fork and engine upstreams without rewriting history.
 

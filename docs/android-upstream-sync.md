@@ -7,7 +7,7 @@ This fork has two upstreams:
 | [Vasysik/horizon-android](https://github.com/Vasysik/horizon-android) | `upstream` | Android packaging, JNI bridges, touch input, Android launcher and Android-specific fixes |
 | [ludovic111/horizon](https://github.com/ludovic111/horizon) | usually reached through an Android merge | The Rust engine, protocol, renderer and game code |
 
-Only `origin` (`ProSteve123GH/horizon-android`) is a push target. Never push to
+Only `origin` (`ProSteve123GH/horizon-android-old`) is a push target. Never push to
 either upstream, never force-push and never rewrite published fork history.
 
 ## Routine update
@@ -63,6 +63,19 @@ cmp .github/workflows/android-dev.yml packaging/android/dev-builds.yml
 The dev workflow must not publish GitHub Releases, send Discord messages or
 upload signing keys. It prefers `ANDROID_DEV_KEYSTORE_BASE64`; the cached key is
 only a fallback and is never uploaded as an artifact.
+
+## Registry distribution
+
+As of 2026-12-23, the mod registry is reached through the signed list at
+`https://dl.playhorizon.dev/dist/registry.json` (the index is fetched from
+`https://dl.playhorizon.dev/mods/objects/<sha256>`) and its repository is
+[horizon-rust/horizon-mods on GitLab](https://gitlab.com/horizon-rust/horizon-mods).
+This fork fetches the index through that list and keeps the legacy
+`https://horizon-rust.github.io/horizon-mods/index.json` as a fallback. It
+verifies the list's SHA-256 and size pin and the index's per-file checks, but not
+the list's signature yet. Follow-up: sync upstream's distribution verification.
+The file URLs inside the index are unchanged: they are still GitHub release
+assets.
 
 ## Checks before pushing
 

@@ -3,9 +3,12 @@
 Horizon's registry lists what is made for Horizon and reviewed: content mods (`.hmod`), native mods (`.hnmod`,
 [native-mods.md](../native-mods.md)), modpacks (`.hpack`), resource packs and Horizon shader packs (`.hshader`,
 [shaders.md](../shaders.md)). A project is listed by a reviewed pull request in
-[horizon-rust/horizon-mods](https://github.com/horizon-rust/horizon-mods) that links its GitHub repository; its versions are
+[horizon-rust/horizon-mods](https://gitlab.com/horizon-rust/horizon-mods) that links its GitHub repository; its versions are
 the repository's GitHub releases, read and checked by the registry's CI with no pull request and no review per version. The launcher and the
-website read one file, `index.json`, which that repository's CI builds. The Rust types and every check below are
+website read one file, `index.json`, which that repository's CI builds. Readers find it through the registry list at
+`https://dl.playhorizon.dev/dist/registry.json`, a signed list (format 2, role `registry`) that pins `index.json` by
+SHA-256 and size; the index is fetched from `https://dl.playhorizon.dev/mods/objects/<sha256>`. A reader that cannot
+use the list falls back to the legacy `https://horizon-rust.github.io/horizon-mods/index.json`. The Rust types and every check below are
 `horizon_mods::index` and `horizon_mods::modpack` (feature `index`); the sample is
 `crates/horizon-mods/tests/index/index-v1.json`, read by the tests with the files it lists.
 
@@ -107,7 +110,7 @@ them into the profile's game folder.
 
 ## The registry repository
 
-[horizon-rust/horizon-mods](https://github.com/horizon-rust/horizon-mods) holds one `mods/<id>.toml` per project and
+[horizon-rust/horizon-mods](https://gitlab.com/horizon-rust/horizon-mods) holds one `mods/<id>.toml` per project and
 `revoked.toml`. An entry is **a page and its pinned versions**: every version is a file submitted through the form (or a
 pull request), checked, reviewed and pinned by SHA-256 in `[[versions]]`. Entries listed before 2026-11-05 may still
 name a `repo` whose releases are read as below; new ones may not (`registry review` refuses them). What an entry can't vouch for is read from the file by the kind's own
@@ -204,15 +207,17 @@ Unknown keys in an entry are refused. Its CI runs `cargo-horizon-mod` (`crates/c
 | `cargo horizon-mod registry page <checkout> <id> <horizon-registry.toml>` | The repository's page file, checked against its entry (JSON). |
 | `cargo horizon-mod registry review <base> <head> --author <login>` | A pull request's changes: a published file never changes and is never removed (take it down in `revoked.toml`), a kind never changes; changes by a non-owner and to owners, keys or the repository are pointed out for the reviewers. |
 
-How the repository runs (its workflows are in `.github/workflows/`):
+How the repository runs:
 
 - **A pull request** (`check.yml`) runs `registry review`, downloads each new hosted file from the `staging` prerelease,
   runs `registry check` on it and builds the index it would publish; the report is the run's summary. The tool is
   `cargo-horizon-mod` from Horizon at the commit in the repository variable `HORIZON_REV`.
 - **Every hour, and on a push to `main`** (`publish.yml`): read the new releases of every entry with a `repo` as above and
-  keep the result on the `versions` branch, make each new hosted version a release `<id>-<version>`, and deploy
-  `index.json` and `icons/` to GitHub Pages: `https://horizon-rust.github.io/horizon-mods/index.json`, served with
-  `Access-Control-Allow-Origin: *`.
+  keep the result on the `versions` branch, make each new hosted version a release `<id>-<version>`, and
+  publish `index.json` to `https://dl.playhorizon.dev/mods/objects/<sha256>`, pinned by SHA-256 and size in the
+  registry list at `https://dl.playhorizon.dev/dist/registry.json` (format 2, role `registry`). The legacy copy at
+  `https://horizon-rust.github.io/horizon-mods/index.json` (GitHub Pages, served with `Access-Control-Allow-Origin: *`)
+  remains the fallback.
 - **Merging** an entry needs the `check` run and a CODEOWNER's review.
 - **Weekly**, `cleanup.yml` deletes staged copies of published files after 7 days and of files no open pull request
   lists after 30.
@@ -229,6 +234,7 @@ API line are its facts. A new kind gets its own check before it opens.
 
 ## Changelog
 
+- 2026-12-23: readers find the index through the registry list at `https://dl.playhorizon.dev/dist/registry.json`, which pins it by SHA-256 and size; the index is fetched from `https://dl.playhorizon.dev/mods/objects/<sha256>`, and the legacy GitHub Pages index remains a fallback. The index's schema is unchanged.
 - 2026-11-11: `projects[].updated`, the date of a project's newest version, set by the publish job; the fields a reader may rely on while the index is preview are named. The index's schema is unchanged: readers from before ignore it.
 - 2026-11-08: a registry icon's address ends in `?v=<first 12 hex digits of its SHA-256>`: a new icon is a new address, so the launcher shows it at once instead of after its week-long image cache. The index's schema is unchanged.
 - 2026-11-05: `projects[].stars`, the GitHub stars of a project's source repository, refreshed every hour. The index's schema is unchanged: readers from before ignore it.

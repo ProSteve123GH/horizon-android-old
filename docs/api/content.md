@@ -2,8 +2,10 @@
 
 Where another launcher puts content in a Horizon game folder, how it turns content on and off, and what it checks
 first. It is the install side of the [Launch API](launch.md). The registry's file it installs from is
-[mod-index.md](mod-index.md). `horizon-launcher` is the reference implementation. Proposed in
-horizon-rust/horizon#10562.
+[mod-index.md](mod-index.md), discovered through the registry list at
+`https://dl.playhorizon.dev/dist/registry.json` (with the legacy
+`https://horizon-rust.github.io/horizon-mods/index.json` as fallback). `horizon-launcher` is the reference
+implementation. Proposed in horizon-rust/horizon#10562.
 
 ## Overview
 

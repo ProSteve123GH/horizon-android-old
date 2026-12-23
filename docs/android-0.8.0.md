@@ -1,5 +1,7 @@
 # Horizon Android 0.8.0
 
+> Historical record from the 0.8.0 release. For current support see [the Android features list](android-features.md).
+
 ## Changes
 
 - The launcher players see first is now Kotlin + Jetpack Compose
