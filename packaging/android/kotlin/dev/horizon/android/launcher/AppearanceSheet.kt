@@ -48,6 +48,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -164,20 +167,41 @@ fun AppearanceSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = HorizonSpacing.md),
                 )
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
+                val colors = MaterialTheme.colorScheme
+                val accentScroll = rememberScrollState()
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .drawWithContent {
+                            drawContent()
+                            // Edge fade hinting at the chips past the right edge.
+                            if (accentScroll.canScrollForward) {
+                                val w = HorizonSpacing.xxl.toPx()
+                                drawRect(
+                                    brush = Brush.horizontalGradient(
+                                        listOf(Color.Transparent, colors.surfaceContainerLow),
+                                    ),
+                                    topLeft = Offset(size.width - w, 0f),
+                                    size = Size(w, size.height),
+                                )
+                            }
+                        },
                 ) {
-                    current.accents.forEach { accent ->
-                        val selected = current.accent == accent.key
-                        FilterChip(
-                            selected = selected,
-                            onClick = { applyAction("appearance_accent", accent.key) },
-                            label = { Text(accent.label, maxLines = 1) },
-                            leadingIcon = { AccentDot(accent, selected = selected) },
-                            shape = HorizonShapeTokens.chip,
-                            modifier = Modifier.heightIn(min = HorizonSizes.touch),
-                        )
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(accentScroll),
+                        horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
+                    ) {
+                        current.accents.forEach { accent ->
+                            val selected = current.accent == accent.key
+                            FilterChip(
+                                selected = selected,
+                                onClick = { applyAction("appearance_accent", accent.key) },
+                                label = { Text(accent.label, maxLines = 1) },
+                                leadingIcon = { AccentDot(accent, selected = selected) },
+                                shape = HorizonShapeTokens.chip,
+                                modifier = Modifier.heightIn(min = HorizonSizes.touch),
+                            )
+                        }
                     }
                 }
                 if (current.accents.isEmpty()) {
@@ -334,7 +358,7 @@ private fun BackgroundPreview(appearance: LauncherAppearance) {
         color = colors.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Box(Modifier.fillMaxWidth().height(180.dp)) {
+        Box(Modifier.fillMaxWidth().height(if (path == null) 120.dp else 180.dp)) {
             AnimatedContent(
                 targetState = bitmap,
                 transitionSpec = {

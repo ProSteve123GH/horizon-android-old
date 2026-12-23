@@ -7,7 +7,7 @@
 
     <!-- Category naming -->
     <string name="settings_category_mods_title">Mods</string>
-    <string name="settings_category_mods_subtitle">Content mods, resource packs and shader packs</string>
+    <string name="settings_category_mods_subtitle">Mods, packs and shaders</string>
     <string name="settings_mods_tabs_hint">Install and manage mods, packs and shaders from the Content tabs.</string>
 
     <!-- Import dialogs -->

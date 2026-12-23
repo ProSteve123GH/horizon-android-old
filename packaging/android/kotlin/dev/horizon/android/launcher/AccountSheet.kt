@@ -69,6 +69,9 @@ import dev.horizon.android.R
 fun AccountSheet(state: Snapshot, actions: LauncherActions, onDismiss: () -> Unit) {
     var elyOpen by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        // The padding is applied after the scroll, so it is part of the scroll range: the last
+        // control can scroll above the bottom inset instead of ending on the sheet's clipped
+        // edge, and the sheet still hugs its content when the form is short.
         val scroll = Modifier.verticalScroll(rememberScrollState())
         if (LocalLayoutConfig.current.wide) {
             // Wide windows: who you are on the left, how to sign in on the right.
@@ -101,8 +104,8 @@ fun AccountSheet(state: Snapshot, actions: LauncherActions, onDismiss: () -> Uni
             }
         } else {
             Column(
-                Modifier.fillMaxWidth().padding(horizontal = HorizonSpacing.xl)
-                    .padding(bottom = HorizonSpacing.xxl).then(scroll),
+                Modifier.fillMaxWidth().then(scroll).padding(horizontal = HorizonSpacing.xl)
+                    .padding(bottom = HorizonSpacing.xxl),
                 verticalArrangement = Arrangement.spacedBy(HorizonSpacing.md),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {

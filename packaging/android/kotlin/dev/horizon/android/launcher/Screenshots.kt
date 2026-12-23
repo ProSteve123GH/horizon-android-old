@@ -267,7 +267,7 @@ fun ScreenshotGallery(activeInstance: String) {
                 when (shown) {
                     "error" -> GalleryError(errorText.orEmpty()) { refresh++ }
                     "loading" -> HorizonLoading()
-                    "empty" -> EmptyGallery(activeInstance)
+                    "empty" -> EmptyGallery()
                     else -> ScreenshotGrid(
                         screenshots = items,
                         grouped = grouped && profiles.size > 1,
@@ -318,19 +318,12 @@ private fun GalleryError(message: String, retry: () -> Unit) {
 }
 
 @Composable
-private fun EmptyGallery(activeInstance: String) {
+private fun EmptyGallery() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         HorizonEmptyState(
             icon = Icons.Rounded.PhotoLibrary,
             title = stringResource(R.string.shots_empty_title),
             body = stringResource(R.string.shots_empty_body),
-            action = {
-                Text(
-                    activeInstance,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            },
         )
     }
 }

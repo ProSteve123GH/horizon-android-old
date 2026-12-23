@@ -1018,12 +1018,17 @@ private fun PageHeader(page: Destination, state: Snapshot, actions: LauncherActi
         title = stringResource(page.labelRes),
         subtitle = state.config.profileName.takeIf { it.isNotBlank() && !short },
         actions = {
-            AccountChip(state.account, actions.openAccount)
-            FilledTonalIconButton(
-                onClick = actions.toggleSettings,
-                modifier = Modifier.sizeIn(minWidth = HorizonSizes.touch, minHeight = HorizonSizes.touch),
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.shell_page_settings))
+                AccountChip(state.account, actions.openAccount)
+                FilledTonalIconButton(
+                    onClick = actions.toggleSettings,
+                    modifier = Modifier.sizeIn(minWidth = HorizonSizes.touch, minHeight = HorizonSizes.touch),
+                ) {
+                    Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.shell_page_settings))
+                }
             }
         },
     )
@@ -1107,7 +1112,7 @@ private fun AccountChip(account: Account, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = if (label != null) Arrangement.spacedBy(HorizonSpacing.sm) else Arrangement.Center,
         ) {
-            Avatar(account, if (named) 32.dp else 40.dp, inChip = true, description = description)
+            Avatar(account, if (named) 32.dp else HorizonSizes.touch, inChip = true, description = description)
             if (label != null) {
                 Text(
                     label,

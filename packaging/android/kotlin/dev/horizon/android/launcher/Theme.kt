@@ -154,11 +154,17 @@ private fun ColorScheme.withAccent(choice: AccentChoice?, dark: Boolean): ColorS
         ?: inversePrimary
     val container = colors.primaryContainer.toComposeColor() ?: primaryContainer
     val onContainer = colors.onPrimaryContainer.toComposeColor() ?: onPrimaryContainer
+    val onAccent = colors.onPrimary.toComposeColor() ?: onPrimary
     return copy(
         primary = primary,
-        onPrimary = colors.onPrimary.toComposeColor() ?: onPrimary,
+        onPrimary = onAccent,
         primaryContainer = container,
         onPrimaryContainer = onContainer,
+        // Tonal surfaces follow a custom accent so buttons and tiles don't stay on the old hue.
+        secondary = primary,
+        onSecondary = onAccent,
+        secondaryContainer = container,
+        onSecondaryContainer = onContainer,
         inversePrimary = inverse,
         surfaceTint = primary,
     )

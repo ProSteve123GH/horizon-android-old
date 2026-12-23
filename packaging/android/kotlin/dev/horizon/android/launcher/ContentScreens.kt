@@ -444,7 +444,7 @@ private fun ProjectCard(page: Destination, project: Project, wide: Boolean, modi
                     project.title,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (project.summary.isNotBlank()) {

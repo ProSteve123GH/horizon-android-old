@@ -24,7 +24,7 @@
     <string name="category_general_title">General</string>
     <string name="category_general_subtitle">Profile, server and instances</string>
     <string name="category_graphics_title">Graphics &amp; Performance</string>
-    <string name="category_graphics_subtitle">Renderer, resolution, refresh rate and memory budget</string>
+    <string name="category_graphics_subtitle">Renderer, resolution, refresh and memory</string>
     <string name="category_display_title">Display &amp; Controls</string>
     <string name="category_display_subtitle">Orientation, aspect, fullscreen and input</string>
     <string name="category_appearance_title">Appearance</string>
@@ -32,7 +32,7 @@
     <string name="category_storage_title">Storage &amp; Files</string>
     <string name="category_storage_subtitle">Game files, worlds and screenshots</string>
     <string name="category_mods_title">Mods &amp; Add-ons</string>
-    <string name="category_mods_subtitle">Content mods, resource packs and shaders</string>
+    <string name="category_mods_subtitle">Mods, packs and shaders</string>
     <string name="category_accounts_title">Accounts &amp; Security</string>
     <string name="category_accounts_subtitle">Sign in and saved accounts</string>
     <string name="category_diagnostics_title">Diagnostics</string>
