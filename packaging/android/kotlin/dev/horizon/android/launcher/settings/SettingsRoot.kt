@@ -473,15 +473,13 @@ private fun SettingsFooter(state: Snapshot) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 FooterLine(stringResource(R.string.settings_footer_version), state.version.ifBlank { unknown })
-                FooterLine(
-                    stringResource(R.string.settings_footer_engine),
-                    state.engineCommit.ifBlank { unknown },
-                )
+                if (state.engineCommit.isNotBlank()) {
+                    FooterLine(stringResource(R.string.settings_footer_engine), state.engineCommit)
+                }
                 FooterLine(stringResource(R.string.settings_footer_abi), abi)
-                FooterLine(
-                    stringResource(R.string.settings_footer_build),
-                    state.buildDate.ifBlank { unknown },
-                )
+                if (state.buildDate.isNotBlank()) {
+                    FooterLine(stringResource(R.string.settings_footer_build), state.buildDate)
+                }
             }
             FilledTonalButton(onClick = { act("repository") }) {
                 Icon(Icons.Rounded.OpenInBrowser, null, Modifier.size(18.dp))

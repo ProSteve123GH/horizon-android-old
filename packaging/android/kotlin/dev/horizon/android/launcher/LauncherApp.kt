@@ -309,7 +309,7 @@ fun LauncherApp(
 /** True while the bridge still has a task in flight, so the shell keeps refreshing its progress. */
 private fun Snapshot.hasRunningWork(): Boolean =
     install.installing || install.importing || documents.working ||
-        storage.state == "moving" || catalog.busy || account.pending || wardrobe?.busy == true
+        storage.state == "moving" || catalog.busy || catalog.searching || account.pending || wardrobe?.busy == true
 
 /**
  * Hides content that a full-screen layer covers from accessibility.
@@ -700,8 +700,21 @@ fun LauncherScaffold(
     onRetry: () -> Unit = {},
 ) {
     val reducedMotion = LocalReducedMotion.current
-    // Status snackbars sit over the page, never over the navigation bar or rail.
-    val snackbarHost = @Composable { SnackbarHost(snackbars, Modifier.padding(bottom = 4.dp)) }
+    // Status snackbars sit over the page, never over the navigation bar or rail; on Play they
+    // float above the pinned action card instead of covering it, but the Settings layer keeps
+    // them at the bottom since it covers that card.
+    val snackbarHost = @Composable {
+        SnackbarHost(
+            snackbars,
+            Modifier.padding(
+                bottom = if (!settingsOpen && destination == Destination.Play) {
+                    HorizonSizes.heroAction + HorizonSpacing.md
+                } else {
+                    4.dp
+                },
+            ),
+        )
+    }
     // A tonal pill plus a strong icon/label makes the current destination unmistakable,
     // while the unselected roles stay quiet so the rail reads as one calm surface.
     val scheme = MaterialTheme.colorScheme

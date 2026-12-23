@@ -9,6 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -42,7 +43,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -336,18 +340,38 @@ fun TouchLayoutEditor(profileId: String, onDismiss: () -> Unit) {
                     stringResource(R.string.touch_select_control),
                     style = MaterialTheme.typography.titleSmall,
                 )
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
+                val chipScroll = rememberScrollState()
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .drawWithContent {
+                            drawContent()
+                            // Edge fade hinting at the chips past the right edge, sized to the row.
+                            if (chipScroll.canScrollForward) {
+                                val w = HorizonSpacing.xxl.toPx()
+                                drawRect(
+                                    brush = Brush.horizontalGradient(
+                                        listOf(Color.Transparent, colors.surface),
+                                    ),
+                                    topLeft = Offset(size.width - w, 0f),
+                                    size = Size(w, size.height),
+                                )
+                            }
+                        },
                 ) {
-                    for (index in 0 until minOf(rowLength, controlNames.size)) {
-                        FilterChip(
-                            selected = selected == index,
-                            onClick = { selected = index },
-                            label = { Text(controlNames[index]) },
-                            shape = HorizonShapeTokens.chip,
-                            modifier = Modifier.heightIn(min = HorizonSizes.touch),
-                        )
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(chipScroll),
+                        horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
+                    ) {
+                        for (index in 0 until minOf(rowLength, controlNames.size)) {
+                            FilterChip(
+                                selected = selected == index,
+                                onClick = { selected = index },
+                                label = { Text(controlNames[index]) },
+                                shape = HorizonShapeTokens.chip,
+                                modifier = Modifier.heightIn(min = HorizonSizes.touch),
+                            )
+                        }
                     }
                 }
             }

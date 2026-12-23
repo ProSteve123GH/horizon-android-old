@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -45,10 +46,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.horizon.android.R
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
 import org.json.JSONArray
 
 /** The request lambda and whether the last attempt failed to open settings. */
 private class StorageGrant(val request: () -> Unit, val error: Boolean)
+
+/** Backups are named Horizon-Android-backup-<epochMillis>; the suffix is their creation time. */
+private const val BACKUP_NAME_PREFIX = "Horizon-Android-backup-"
 
 /**
  * The shared all-files-access flow used by the storage dialog and the first-run
@@ -117,6 +124,9 @@ internal fun StorageDialog(storage: StorageState, onDismiss: () -> Unit) {
     }
     val state = storage.state
     val reducedMotion = LocalReducedMotion.current
+    val backupDateFormat = remember {
+        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Locale.getDefault())
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.storage_dialog_title), fontWeight = FontWeight.Bold) },
@@ -130,9 +140,16 @@ internal fun StorageDialog(storage: StorageState, onDismiss: () -> Unit) {
                     Text(stringResource(R.string.storage_dialog_moving))
                     val fraction = if (storage.total > 0) (storage.done.toFloat() / storage.total) else null
                     if (fraction != null) {
+                        // The bridge reads DONE and TOTAL separately, so a race can overshoot.
+                        val shown = fraction.coerceIn(0f, 1f)
                         LinearWavyProgressIndicator(
-                            progress = { fraction.coerceIn(0f, 1f) },
+                            progress = { shown },
                             modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            stringResource(R.string.storage_dialog_moving_percent, (shown * 100).toInt()),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else {
                         LinearWavyProgressIndicator(Modifier.fillMaxWidth())
@@ -170,7 +187,7 @@ internal fun StorageDialog(storage: StorageState, onDismiss: () -> Unit) {
                         Text(
                             stringResource(R.string.storage_conflict_note),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     Text(
@@ -178,6 +195,14 @@ internal fun StorageDialog(storage: StorageState, onDismiss: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    // Only when the flow will actually open the all-files page (Android 11+).
+                    if (state == "private" && Build.VERSION.SDK_INT >= 30 && !hasAllFilesAccess(context)) {
+                        Text(
+                            stringResource(R.string.storage_dialog_access_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     AnimatedVisibility(
                         visible = grant.error,
                         enter = fadeIn(tween(if (reducedMotion) 100 else HorizonMotion.ShortIn)),
@@ -207,23 +232,49 @@ internal fun StorageDialog(storage: StorageState, onDismiss: () -> Unit) {
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        backups.forEach { name ->
+                        // Newest first; the bridge keeps its own order.
+                        backups.asReversed().forEach { name ->
                             Row(
                                 Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
                             ) {
-                                Text(
-                                    name,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.weight(1f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                TextButton(onClick = {
-                                    val reply = act("storage_restore_backup", name)
-                                    if (reply.error == null) onDismiss() else actionError = reply.error
-                                }) { Text(stringResource(R.string.storage_restore)) }
+                                val backupMillis = if (name.startsWith(BACKUP_NAME_PREFIX)) {
+                                    name.removePrefix(BACKUP_NAME_PREFIX).toLongOrNull()
+                                } else {
+                                    null
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    if (backupMillis != null) {
+                                        Text(
+                                            backupDateFormat.format(Date(backupMillis)),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            name,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    } else {
+                                        Text(
+                                            name,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                TextButton(
+                                    onClick = {
+                                        val reply = act("storage_restore_backup", name)
+                                        if (reply.error == null) onDismiss() else actionError = reply.error
+                                    },
+                                    modifier = Modifier.heightIn(min = HorizonSizes.touch),
+                                ) { Text(stringResource(R.string.storage_restore)) }
                             }
                         }
                     }
@@ -233,16 +284,16 @@ internal fun StorageDialog(storage: StorageState, onDismiss: () -> Unit) {
         confirmButton = {
             when (state) {
                 "private" -> Column(verticalArrangement = Arrangement.spacedBy(HorizonSpacing.xs)) {
-                    FilledTonalButton(onClick = grant.request) {
-                        Text(stringResource(R.string.storage_dialog_move))
-                    }
                     if (conflict) {
-                        OutlinedButton(onClick = {
+                        Button(onClick = {
                             val reply = act("storage_adopt_with_backup", sharedDir.absolutePath)
                             if (reply.error == null) onDismiss() else actionError = reply.error
                         }) {
                             Text(stringResource(R.string.storage_backup_and_use))
                         }
+                    }
+                    FilledTonalButton(onClick = grant.request) {
+                        Text(stringResource(R.string.storage_dialog_move))
                     }
                 }
                 "missing" -> OutlinedButton(onClick = { act("storage_recreate") }) {

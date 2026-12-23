@@ -50,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,6 +70,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.horizon.android.R
+import kotlinx.coroutines.delay
+
+// catalog.rs posts this note while a search runs; any other status is an answer to it.
+private const val SEARCHING_NOTE = "Searching"
+
+/** How long the empty card waits for a search answer before showing itself anyway. */
+private const val SEARCH_ANSWER_WAIT_MS = 10_000L
+
+/** True when [status] is a message other than the bridge's in-flight search note. */
+private fun searchAnswered(status: String): Boolean =
+    status.isNotBlank() && !status.startsWith(SEARCHING_NOTE)
 
 private fun kindOf(page: Destination) = when (page) {
     Destination.Mods -> "mods"
@@ -138,16 +150,60 @@ fun CatalogScreen(page: Destination, state: Snapshot, wide: Boolean, short: Bool
     val catalog = state.catalog
     var query by rememberSaveable(page) { mutableStateOf(catalog.query) }
     val keyboard = LocalSoftwareKeyboardController.current
+    // The bridge separates the two waits: `catalog.busy` covers installs and imports, and
+    // `catalog.searching` the catalog search worker. The local latch still covers the gap before
+    // the first snapshot after a tab switch or search starts, so the empty card never claims the
+    // list is empty mid-search.
+    var searchPending by remember(page) { mutableStateOf(false) }
+    // Statuses are shared across catalog actions and refresh asynchronously: one already there
+    // when the search starts is not its answer.
+    var statusAtSearchStart by remember(page) { mutableStateOf("") }
+    // A hung search worker keeps `catalog.searching` true, so the wait also needs an end.
+    var gaveUp by remember(page) { mutableStateOf(false) }
+    val runSearch: (String) -> Unit = { text ->
+        searchPending = true
+        statusAtSearchStart = state.status
+        gaveUp = false
+        act("search", text)
+    }
     val search = {
         keyboard?.hide()
-        act("search", query)
+        runSearch(query)
     }
     val kind = kindOf(page)
     val hasSources = page == Destination.Mods || page == Destination.Shaders
     val spacing = if (short) HorizonSpacing.sm else HorizonSpacing.md
     val reduced = LocalReducedMotion.current
+    // A tab switch browses its page: until the catalog follows it, that search has not started.
+    LaunchedEffect(page, catalog.page) {
+        if (catalog.page != page.id) {
+            searchPending = true
+            gaveUp = false
+        }
+    }
+    // Results, an install, or a new status other than the in-flight note are an answer.
+    LaunchedEffect(searchPending, catalog.results, catalog.busy, state.status, statusAtSearchStart) {
+        if (!searchPending) return@LaunchedEffect
+        if (catalog.results.isNotEmpty() || catalog.busy ||
+            (searchAnswered(state.status) && state.status != statusAtSearchStart)
+        ) {
+            searchPending = false
+        }
+    }
+    // The sourced catalogs wait on the search; the Packs tab keeps its immediate empty card.
+    // Another tab's running search must not hide an empty answer this tab already has.
+    val waiting = hasSources && !gaveUp &&
+        (searchPending || (catalog.searching && !searchAnswered(state.status)))
+    // A search the launcher never sees finish must not hide the empty card forever.
+    LaunchedEffect(waiting) {
+        if (waiting) {
+            delay(SEARCH_ANSWER_WAIT_MS)
+            gaveUp = true
+        }
+    }
     val stateKey = when {
         catalog.busy && catalog.results.isEmpty() -> "loading"
+        waiting && catalog.results.isEmpty() -> "loading"
         catalog.results.isEmpty() -> "empty"
         else -> "results"
     }
@@ -193,7 +249,7 @@ fun CatalogScreen(page: Destination, state: Snapshot, wide: Boolean, short: Bool
                     leadingIcon = { Icon(Icons.Rounded.Search, null) },
                     trailingIcon = {
                         if (query.isNotEmpty()) {
-                            IconButton(onClick = { query = ""; act("search", "") }) {
+                            IconButton(onClick = { query = ""; runSearch("") }) {
                                 Icon(Icons.Rounded.Clear, stringResource(R.string.content_clear_search))
                             }
                         }
@@ -286,7 +342,7 @@ fun CatalogScreen(page: Destination, state: Snapshot, wide: Boolean, short: Bool
                                 },
                                 action = {
                                     if (query.isNotBlank()) {
-                                        FilledTonalButton(onClick = { query = ""; act("search", "") }) {
+                                        FilledTonalButton(onClick = { query = ""; runSearch("") }) {
                                             Icon(Icons.Rounded.Clear, null, Modifier.size(18.dp))
                                             Spacer(Modifier.width(6.dp))
                                             Text(stringResource(R.string.content_clear_search))
@@ -545,7 +601,6 @@ fun InstalledScreen(state: Snapshot, actions: LauncherActions, wide: Boolean, sh
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                ImportButton { actions.import(kind) }
                             }
                         }
                     }

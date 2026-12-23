@@ -55,7 +55,9 @@
     <string name="storage_dialog_missing">The folder is missing or unreadable, so the game cannot open your worlds until this is fixed.</string>
     <string name="storage_dialog_recreate">Re-create empty folder</string>
     <string name="storage_dialog_moving">Moving the game files… keep Horizon open.</string>
+    <string name="storage_dialog_moving_percent">%1$d%% moved</string>
     <string name="storage_dialog_private_note">Logs, downloaded game files, accounts and caches always stay private.</string>
+    <string name="storage_dialog_access_note">Android will ask you to allow access to all files; Horizon needs it only for the shared game folder.</string>
     <string name="storage_dialog_error">Could not open the settings page; open Settings → Apps → Horizon Android → All files access.</string>
     <string name="storage_dialog_close">Close</string>
     <string name="storage_prompt_move_back">Grant the access Android shows and the files move right away; logs, downloaded files, accounts and caches stay private.</string>

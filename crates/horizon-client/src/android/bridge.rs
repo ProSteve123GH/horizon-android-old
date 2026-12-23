@@ -849,6 +849,7 @@ impl Controller {
                 "results": results,
                 "offset": self.catalog.offset,
                 "busy": self.catalog.busy(),
+                "searching": self.catalog.searching(),
             },
             "local": local,
             "documents": crate::documents::overlay(),
