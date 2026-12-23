@@ -12,7 +12,7 @@ Horizon Android brings the Horizon game engine to Android with a native Rust/wgp
 
 | Village and touch controls | Main menu |
 | --- | --- |
-| ![A village seen in third person with touch controls and an FPS overlay](docs/media/android/village-build.jpg) | ![The Horizon Android main menu in a spruce forest](docs/media/android/title-screen.jpg) |
+| ![A village seen in third person with touch controls and an FPS overlay](docs/media/android/village-build.jpg) | ![The Horizon Android main menu](docs/media/android/title-screen.jpg) |
 
 Device capture of a Java multiplayer lobby, with the debug overlay left visible:
 
