@@ -385,7 +385,10 @@ impl Wardrobe {
         Ok(())
     }
 
-    fn appearance(&self) -> (image::RgbaImage, Option<image::RgbaImage>, Model) {
+    /// The skin to draw, the cape and the model. The skin is `None` when no
+    /// texture can be read from any source: the UI then shows its placeholder
+    /// rather than a grey mannequin.
+    fn appearance(&self) -> (Option<image::RgbaImage>, Option<image::RgbaImage>, Model) {
         let selection = self
             .library
             .selections
@@ -403,8 +406,7 @@ impl Wardrobe {
             .or_else(|| {
                 let bytes = skins::read_file(&self.default_skin).ok()?;
                 skins::read_skin(&bytes).ok()
-            })
-            .unwrap_or_else(preview::mannequin);
+            });
         let cape = if selection.hide_cape {
             None
         } else {
@@ -418,9 +420,10 @@ impl Wardrobe {
 
     /// A PNG the Compose wardrobe can decode. It is rewritten only when the
     /// rendered pixels change, so polling the snapshot does not touch the disk
-    /// every frame.
+    /// every frame. No skin texture means no preview: the UI draws a placeholder.
     fn write_preview(&mut self) -> Option<PathBuf> {
         let (skin, cape, model) = self.appearance();
+        let skin = skin?;
         let image = preview::render(&skin, cape.as_ref(), model, self.camera, [240, 300]);
         let mut png = Vec::new();
         image

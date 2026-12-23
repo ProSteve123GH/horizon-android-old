@@ -1747,7 +1747,10 @@ impl Controller {
                 let store = controls_store_for_write(&home, self.catalog.config.profile)?;
                 // Snapshot the live horizon-touch.json verbatim, never the
                 // engine defaults: importing/creating must not wipe custom keys.
-                let snapshot = crate::touch_layouts::live_snapshot(&instance)?;
+                let snapshot = crate::touch_layouts::live_snapshot(
+                    &instance,
+                    &touch_snapshot(&touch_settings(&instance)),
+                )?;
                 let profile = crate::touch_layouts::create(&store, arg, &snapshot)?;
                 self.catalog.status = format!(
                     "Saved layout profile {} from the current layout.",
@@ -1775,7 +1778,10 @@ impl Controller {
             "touch_layout_save" => {
                 let instance = self.catalog.config.game_home(&home);
                 let store = controls_store_for_write(&home, self.catalog.config.profile)?;
-                let snapshot = crate::touch_layouts::live_snapshot(&instance)?;
+                let snapshot = crate::touch_layouts::live_snapshot(
+                    &instance,
+                    &touch_snapshot(&touch_settings(&instance)),
+                )?;
                 let profile = crate::touch_layouts::save_current(&store, arg, &snapshot)?;
                 self.catalog.status = format!(
                     "Updated {} with the layout currently in touch settings.",

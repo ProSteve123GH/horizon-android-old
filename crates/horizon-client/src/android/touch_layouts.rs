@@ -4,9 +4,9 @@
 //! resizing, hiding and custom keys. This module only stores named snapshots of
 //! a touch layout and which profile is active, so a player can switch between
 //! saved arrangements without opening the game. Profiles are pure JSON snapshots
-//! of the engine's `horizon-touch.json` fields; the bridge serializes the
-//! engine's `Settings` and hands the snapshot over, which keeps this module
-//! testable without the engine.
+//! of the engine's `horizon-touch.json` fields, shaped from the engine's
+//! `Settings`: the bridge serializes a live file, and an instance that has
+//! never written one falls back to the caller's current-layout snapshot.
 //!
 //! A snapshot captures only layout-relevant data: `mode`, `layouts`,
 //! `button_visibility` and `custom_buttons`. Sensitivity, handedness, the
@@ -211,15 +211,27 @@ pub fn snapshot_mode(snapshot: &Json) -> Result<&str, String> {
 
 /// The layout fields read verbatim from an instance's **live** `horizon-touch.json`.
 ///
-/// This never falls back to the engine's defaults and never runs the engine's
-/// sanitizer: a player's custom buttons and hidden controls are captured exactly
-/// as the game wrote them. If the file is missing or unreadable it fails, so
-/// "new from current" cannot silently snapshot a factory layout and wipe the
-/// current arrangement.
-pub fn live_snapshot(instance: &Path) -> Result<Json, String> {
+/// This never runs the engine's sanitizer: a player's custom buttons and hidden
+/// controls are captured exactly as the game wrote them. When the instance
+/// directory exists but has no touch file yet, nothing has been written, so the
+/// validated `fallback` is returned instead: the bridge passes its
+/// current-layout snapshot from `Settings::load_from`, which is the effective
+/// first-launch layout. A missing instance directory, any other read error, or
+/// a corrupt file still fails loud, so "new from current" cannot silently
+/// snapshot a factory layout over an unreadable arrangement.
+pub fn live_snapshot(instance: &Path, fallback: &Json) -> Result<Json, String> {
     let path = instance.join(TOUCH_FILE);
-    let bytes = fs::read(&path)
-        .map_err(|error| format!("Cannot read the current touch layout ({error})"))?;
+    let bytes = match fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            if !instance.is_dir() {
+                return Err(format!("Cannot read the current touch layout ({error})"));
+            }
+            valid_snapshot(fallback)?;
+            return Ok(fallback.clone());
+        }
+        Err(error) => return Err(format!("Cannot read the current touch layout ({error})")),
+    };
     let value: Json = serde_json::from_slice(&bytes)
         .map_err(|error| format!("The current touch layout is not valid JSON ({error})"))?;
     let object = value
@@ -1415,7 +1427,7 @@ mod tests {
     }
 
     #[test]
-    fn live_snapshot_captures_the_current_file_instead_of_defaults() {
+    fn live_snapshot_captures_the_current_file_and_falls_back_when_missing() {
         let scratch = Scratch::new();
         let current = engine_current("tap", Some(json!([0.42, 0.58])));
         fs::write(
@@ -1423,7 +1435,9 @@ mod tests {
             serde_json::to_vec_pretty(&current).unwrap(),
         )
         .unwrap();
-        let live = live_snapshot(scratch.path()).unwrap();
+        // The file wins over the fallback, which names another mode.
+        let fallback = engine_current("crosshair", None);
+        let live = live_snapshot(scratch.path(), &fallback).unwrap();
         assert_eq!(live["mode"], "tap");
         assert_eq!(
             live["custom_buttons"][0]["layouts"][0]["center"],
@@ -1435,8 +1449,21 @@ mod tests {
             snapshot(scratch.path(), &profile.id).unwrap()["custom_buttons"][0]["key"],
             "key.keyboard.z"
         );
-        // With no file, creating would otherwise fall back to a factory layout.
-        assert!(live_snapshot(Scratch::new().path()).is_err());
+        // With no file yet, nothing has ever been written: the caller's
+        // current-layout snapshot is the effective layout.
+        let fresh = Scratch::new();
+        let fallback = engine_current("tap", Some(json!([0.42, 0.58])));
+        let defaults = live_snapshot(fresh.path(), &fallback).unwrap();
+        assert_eq!(defaults["mode"], "tap");
+        assert_eq!(
+            defaults["custom_buttons"][0]["layouts"][0]["center"],
+            json!([0.42, 0.58])
+        );
+        let profile = create(fresh.path(), "Fresh current", &defaults).unwrap();
+        assert_eq!(profile.snapshot["mode"], "tap");
+        // A missing instance directory is still an error, not a fallback.
+        let missing = fresh.path().join("no-such-instance");
+        assert!(live_snapshot(&missing, &fallback).is_err());
     }
 
     #[test]
