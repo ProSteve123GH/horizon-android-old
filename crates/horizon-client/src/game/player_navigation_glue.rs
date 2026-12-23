@@ -214,6 +214,9 @@ impl Game<'_> {
             .player_navigator
             .as_mut()
             .and_then(|n| n.tick(view, &mut query));
+        // The keys are owned: release the query's borrows of `res` and `world`
+        // before the navigator is mutated below.
+        drop(query);
         let Some(keys) = keys else {
             let result = self.player_navigator.as_ref().and_then(|n| n.result());
             self.end_navigation(result);
