@@ -74,12 +74,16 @@ data class HorizonShapes(
     val iconTile: Shape,
     val chip: Shape,
     val dialog: Shape,
+    val panel: Shape = RoundedCornerShape(20.dp),
+    val nested: Shape = RoundedCornerShape(18.dp),
+    val media: Shape = RoundedCornerShape(12.dp),
+    val badge: Shape = RoundedCornerShape(10.dp),
 )
 
 val HorizonShapeTokens = HorizonShapes(
     hero = RoundedCornerShape(28.dp),
     card = RoundedCornerShape(24.dp),
-    rowOuter = RoundedCornerShape(24.dp),
+    rowOuter = RoundedCornerShape(20.dp),
     rowInner = RoundedCornerShape(6.dp),
     tile = RoundedCornerShape(16.dp),
     iconTile = RoundedCornerShape(14.dp),
@@ -90,12 +94,34 @@ val HorizonShapeTokens = HorizonShapes(
 /** The shared shape tokens; screens read them through this local as the redesign adopts them. */
 val LocalHorizonShapes = staticCompositionLocalOf { HorizonShapeTokens }
 
-/** The launcher's shared 4dp spacing scale; screens use it instead of ad-hoc padding. */
+/** The launcher's shared spacing scale (2/4/8/12/16/24/32/48dp); screens use it instead of ad-hoc padding. */
 object HorizonSpacing {
+    val xxs = 2.dp
     val xs = 4.dp
     val sm = 8.dp
     val md = 12.dp
     val lg = 16.dp
     val xl = 24.dp
     val xxl = 32.dp
+    val huge = 48.dp
+}
+
+/** The launcher's shared element sizes, so targets stay thumb-sized and pages stay readable. */
+object HorizonSizes {
+    val touch = 48.dp
+    val row = 56.dp
+    val rowWide = 72.dp
+    val heroAction = 72.dp
+    val heroIcon = 56.dp
+    val iconTile = 40.dp
+    val iconTileWide = 48.dp
+    val pageMaxWidth = 960.dp
+    val sheetMaxWidth = 720.dp
+}
+
+/** The launcher's elevation scale: flat surfaces, raised cards and overlays. */
+object HorizonElevation {
+    val flat = 0.dp
+    val raised = 1.dp
+    val overlay = 6.dp
 }

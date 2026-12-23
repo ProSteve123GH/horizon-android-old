@@ -11,10 +11,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -23,11 +24,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,7 +42,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.horizon.android.R
@@ -124,7 +124,7 @@ internal fun StorageDialog(storage: StorageState, onDismiss: () -> Unit) {
             // The body can hold many backups plus the action buttons; scroll it.
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(HorizonSpacing.md),
             ) {
                 if (state == "moving") {
                     Text(stringResource(R.string.storage_dialog_moving))
@@ -197,7 +197,6 @@ internal fun StorageDialog(storage: StorageState, onDismiss: () -> Unit) {
                         )
                     }
                     if (backups.isNotEmpty()) {
-                        HorizontalDivider(Modifier.padding(vertical = 4.dp))
                         Text(
                             stringResource(R.string.storage_backups),
                             style = MaterialTheme.typography.labelLarge,
@@ -212,7 +211,7 @@ internal fun StorageDialog(storage: StorageState, onDismiss: () -> Unit) {
                             Row(
                                 Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
                             ) {
                                 Text(
                                     name,
@@ -233,7 +232,7 @@ internal fun StorageDialog(storage: StorageState, onDismiss: () -> Unit) {
         },
         confirmButton = {
             when (state) {
-                "private" -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                "private" -> Column(verticalArrangement = Arrangement.spacedBy(HorizonSpacing.xs)) {
                     FilledTonalButton(onClick = grant.request) {
                         Text(stringResource(R.string.storage_dialog_move))
                     }
@@ -277,10 +276,20 @@ fun StoragePromptDialog(onDismiss: () -> Unit) {
             act("storage_prompt_done")
             onDismiss()
         },
-        icon = { Icon(Icons.Rounded.FolderOpen, null) },
+        icon = {
+            Surface(
+                shape = HorizonShapeTokens.media,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.size(HorizonSizes.iconTile),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.FolderOpen, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                }
+            }
+        },
         title = { Text(stringResource(R.string.storage_prompt_title), fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(HorizonSpacing.sm)) {
                 Text(stringResource(R.string.storage_prompt_body, sharedDir.absolutePath))
                 Text(
                     stringResource(R.string.storage_prompt_move_back),

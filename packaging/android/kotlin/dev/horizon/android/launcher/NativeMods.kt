@@ -6,18 +6,14 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,10 +26,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.horizon.android.R
 
@@ -59,63 +53,56 @@ fun NativeModsSection(native: NativeMods, actions: LauncherActions) {
         current?.takeIf { it.rejected && !rejectedDismissed }?.let { shownRejected.value = it }
     }
 
-    Card(
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    stringResource(R.string.mods_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
-                )
+    HorizonCard(Modifier.fillMaxWidth(), tonal = false) {
+        HorizonSectionHeader(
+            title = stringResource(R.string.mods_title),
+            action = {
                 FilledTonalButton(onClick = actions.importNative) {
                     Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(HorizonSpacing.xs))
                     Text(stringResource(R.string.mods_import))
                 }
-            }
-            AnimatedVisibility(
-                visible = current?.rejected == true && !rejectedDismissed,
-                enter = fadeIn(tween(if (reduced) 100 else HorizonMotion.ShortIn)),
-                exit = fadeOut(tween(if (reduced) 90 else HorizonMotion.ShortOut)),
-            ) {
-                shownRejected.value?.let {
-                    val reason = it.rejectReason?.takeIf { text -> text.isNotBlank() }
-                    HorizonErrorBanner(
-                        message = reason ?: stringResource(R.string.mods_rejected_default),
-                        dismiss = { rejectedDismissed = true },
-                    )
-                }
-            }
-            if (native.mods.isEmpty()) {
-                Text(
-                    stringResource(R.string.mods_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            },
+        )
+        AnimatedVisibility(
+            visible = current?.rejected == true && !rejectedDismissed,
+            enter = fadeIn(tween(if (reduced) 100 else HorizonMotion.ShortIn)),
+            exit = fadeOut(tween(if (reduced) 90 else HorizonMotion.ShortOut)),
+        ) {
+            shownRejected.value?.let {
+                val reason = it.rejectReason?.takeIf { text -> text.isNotBlank() }
+                HorizonErrorBanner(
+                    message = reason ?: stringResource(R.string.mods_rejected_default),
+                    dismiss = { rejectedDismissed = true },
                 )
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    native.mods.forEach { mod ->
-                        val state = stateText(mod)
-                        val supporting = "${mod.version} · ${formatSize(mod.size)} · $state"
-                        HorizonListRow(
-                            title = mod.name,
-                            supporting = supporting,
-                            trailing = {
-                                IconButton(onClick = { removeMod = mod }) {
-                                    Icon(
-                                        Icons.Rounded.DeleteOutline,
-                                        stringResource(R.string.mods_remove),
-                                        tint = MaterialTheme.colorScheme.error,
-                                    )
-                                }
-                            },
-                            onClick = { detailsMod = mod },
-                        )
-                    }
+            }
+        }
+        if (native.mods.isEmpty()) {
+            Text(
+                stringResource(R.string.mods_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(HorizonSpacing.xs)) {
+                native.mods.forEach { mod ->
+                    val state = stateText(mod)
+                    val supporting = "${mod.version} · ${formatSize(mod.size)} · $state"
+                    HorizonListRow(
+                        title = mod.name,
+                        supporting = supporting,
+                        shape = HorizonShapeTokens.nested,
+                        trailing = {
+                            IconButton(onClick = { removeMod = mod }) {
+                                Icon(
+                                    Icons.Rounded.DeleteOutline,
+                                    stringResource(R.string.mods_remove),
+                                    tint = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        },
+                        onClick = { detailsMod = mod },
+                    )
                 }
             }
         }

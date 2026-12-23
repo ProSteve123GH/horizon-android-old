@@ -7,13 +7,35 @@
     <string name="play_section_quick_actions">Quick actions</string>
     <string name="play_section_instance">Your instance</string>
     <string name="play_section_game_files">Game files</string>
-    <string name="play_status_preparing">Getting your game ready</string>
+    <string name="play_status_preparing">Preparing your game…</string>
     <string name="play_status_ready">Ready to play</string>
     <string name="play_status_not_installed">Not installed yet</string>
     <string name="play_installation_progress">Installation progress</string>
     <string name="play_cancel_import">Cancel import</string>
-    <string name="play_free_space">%1$s free space on this device. Download Minecraft 26.3 uses Mojang\'s official files.</string>
+    <string name="play_free_space">%1$s free on this device; the download uses Mojang\'s official files.</string>
     <string name="play_installing_line">%1$s · %2$d%%</string>
+    <string name="play_account_signed_in">Signed in</string>
+    <string name="play_account_signed_out">Not signed in</string>
+    <string name="play_step_open_world">Open a world or join a Java server.</string>
+    <string name="play_step_touch">Set up touch controls in Options › Controls.</string>
+    <string name="play_step_content">Find packs, shaders and mods in the Content tabs.</string>
+    <string name="play_step_download">Download the game files from Mojang.</string>
+    <string name="play_step_install">Install and verify them on this phone.</string>
+    <string name="play_step_offline">Play offline, or sign in to join servers.</string>
+    <string name="play_import_explainer">Already have Minecraft 26.3? Reuse its files from this phone or a ZIP, and only missing files download.</string>
+    <string name="play_import_folder">Import folder</string>
+    <string name="play_import_zip">Import ZIP</string>
+    <string name="play_source_downloaded">Downloaded from Mojang</string>
+    <string name="play_source_imported">Imported from %1$s</string>
+    <string name="play_repair_files">Repair missing files</string>
+    <string name="play_remove_resources">Remove resources</string>
+    <string name="play_remove_title">Remove Minecraft resources?</string>
+    <string name="play_remove_body">This deletes the prepared Minecraft 26.3 files (%1$s) so you can download or import them again; saves, instances, packs and mods stay.</string>
+    <string name="play_remove_confirm">Remove</string>
+    <string name="play_action_play">Play</string>
+    <string name="play_action_retry">Retry installation</string>
+    <string name="play_action_download">Download Minecraft 26.3</string>
+    <string name="play_action_touch_layouts">Touch layouts</string>
     <plurals name="play_files_missing">
         <item quantity="one">%1$d source file was missing and downloaded automatically.</item>
         <item quantity="other">%1$d source files were missing and downloaded automatically.</item>
@@ -33,6 +55,19 @@
     <string name="content_previous">Previous</string>
     <string name="content_next">Next</string>
     <string name="content_page_range">%1$d–%2$d</string>
+    <string name="content_action_folder">Folder</string>
+    <string name="content_source_horizon">Horizon</string>
+    <string name="content_source_modrinth">Modrinth</string>
+    <string name="content_hint_mods_modrinth">Modrinth Java mods are browse-only: Fabric, Forge and NeoForge cannot run here.</string>
+    <string name="content_hint_mods_horizon">Horizon .hmod packages (content, or content plus native) and legacy .hnmod mods; paste an HTTPS link to import.</string>
+    <string name="content_hint_shaders_modrinth">Modrinth shader ZIPs are experimental, so some packs may not work.</string>
+    <string name="content_hint_shaders_horizon">Horizon native .hshader packs.</string>
+    <string name="content_hint_packs">Verified downloads; enable them in Installed.</string>
+    <string name="content_by_author">by %1$s</string>
+    <string name="content_requires_64bit">64-bit required</string>
+    <string name="content_mod_type_native">Native mod</string>
+    <string name="content_mod_type_wasm">Content mod - WASM</string>
+    <string name="content_mod_type_content">Content mod</string>
 
     <!-- Installed content -->
     <string name="content_nothing_installed">Nothing installed yet.</string>
@@ -49,8 +84,8 @@
     <!-- Native source bundles -->
     <string name="mods_title">Native source bundles</string>
     <string name="mods_import">Import</string>
-    <string name="mods_rejected_default">A modded build was set aside after crashing before its first frame. Playing the stock game.</string>
-    <string name="mods_empty">Import .hmod or legacy .hnmod source bundles here. Android validates and stores native source, but does not compile or run it.</string>
+    <string name="mods_rejected_default">A modded build was set aside after crashing before its first frame; you are playing the stock game.</string>
+    <string name="mods_empty">Import .hmod or legacy .hnmod mods here; Android checks and stores them but cannot compile or run them.</string>
     <string name="mods_state_rejected">Imported · its modded build was set aside</string>
     <string name="mods_state_invalid">Invalid source bundle</string>
     <string name="mods_state_selected">Imported · a different modded build is active</string>
@@ -65,7 +100,7 @@
 
     <!-- Skins and capes -->
     <string name="skins_unavailable_title">Wardrobe unavailable</string>
-    <string name="skins_unavailable_body">The appearance data could not be loaded. Check the game files in Settings, then reopen this page.</string>
+    <string name="skins_unavailable_body">The appearance data could not be loaded; check the game files in Settings and reopen this page.</string>
     <string name="skins_preview_description">Skin and cape preview</string>
     <string name="skins_rotate_left">Rotate left</string>
     <string name="skins_rotate_right">Rotate right</string>
@@ -79,12 +114,12 @@
     <string name="skins_tab_capes">Capes</string>
     <string name="skins_no_local_skins">No local skins yet.</string>
     <string name="skins_no_local_capes">No local capes yet.</string>
-    <string name="skins_local_hint">Tap one to apply it locally. Cloud appearance stays unchanged.</string>
+    <string name="skins_local_hint">Tap one to apply it locally; cloud appearance stays unchanged.</string>
     <string name="skins_import_skin">Import skin PNG</string>
     <string name="skins_import_cape">Import cape PNG</string>
     <string name="skins_cloud_title">Cloud appearance</string>
-    <string name="skins_cloud_microsoft">Signed in with Microsoft. Cloud changes affect your Minecraft profile.</string>
-    <string name="skins_cloud_ely">Signed in with Ely.by. Skins are managed on ely.by; capes can be applied locally.</string>
+    <string name="skins_cloud_microsoft">Signed in with Microsoft; cloud changes affect your Minecraft profile.</string>
+    <string name="skins_cloud_ely">Signed in with Ely.by; skins are managed on ely.by and capes can be applied locally.</string>
     <string name="skins_cloud_offline">Offline appearance. Everything here stays on this device.</string>
     <string name="skins_reset_default">Reset to the default appearance</string>
     <string name="skins_use_cloud">Use current cloud appearance</string>
@@ -95,5 +130,5 @@
     <string name="skins_cloud_skins">Cloud skins</string>
     <string name="skins_active">Active</string>
     <string name="skins_note_damaged">The wardrobe index is damaged. Repair it from Game files before adding images.</string>
-    <string name="skins_note_default">Local choices change your view. Cloud buttons update your account.</string>
+    <string name="skins_note_default">Local choices change your view; cloud buttons update your account.</string>
 </resources>

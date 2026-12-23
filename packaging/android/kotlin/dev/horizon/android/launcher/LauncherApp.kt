@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
@@ -702,15 +703,17 @@ fun LauncherScaffold(
     // A tonal pill plus a strong icon/label makes the current destination unmistakable,
     // while the unselected roles stay quiet so the rail reads as one calm surface.
     val scheme = MaterialTheme.colorScheme
+    // The indicator is the only primaryContainer on the bar, so the selected icon reads
+    // against it with onPrimaryContainer while the label below stays on the surface.
     val barColors = NavigationBarItemDefaults.colors(
-        selectedIconColor = scheme.onSecondaryContainer,
+        selectedIconColor = scheme.onPrimaryContainer,
         selectedTextColor = scheme.onSurface,
         indicatorColor = scheme.primaryContainer,
         unselectedIconColor = scheme.onSurfaceVariant,
         unselectedTextColor = scheme.onSurfaceVariant,
     )
     val railColors = NavigationRailItemDefaults.colors(
-        selectedIconColor = scheme.onSecondaryContainer,
+        selectedIconColor = scheme.onPrimaryContainer,
         selectedTextColor = scheme.onSurface,
         indicatorColor = scheme.primaryContainer,
         unselectedIconColor = scheme.onSurfaceVariant,
@@ -784,7 +787,10 @@ fun LauncherScaffold(
                             page()
                             if (!settingsOpen) Box(Modifier.align(Alignment.BottomCenter)) { snackbarHost() }
                         }
-                        NavigationBar {
+                        NavigationBar(
+                            containerColor = scheme.surfaceContainer,
+                            tonalElevation = HorizonElevation.flat,
+                        ) {
                             Destination.entries.filter { it.inNavigation }.forEach { d ->
                                 NavigationBarItem(
                                     selected = destination == d,
@@ -802,12 +808,20 @@ fun LauncherScaffold(
                 if (state != null) {
                     AnimatedVisibility(
                         settingsOpen,
-                        enter = fadeIn(tween(durationMillis = if (reducedMotion) 0 else 220)),
-                        exit = fadeOut(tween(durationMillis = if (reducedMotion) 0 else 180)),
+                        enter = fadeIn(tween(durationMillis = if (reducedMotion) 0 else HorizonMotion.ShortIn)),
+                        exit = fadeOut(tween(durationMillis = if (reducedMotion) 0 else HorizonMotion.ShortOut)),
                     ) {
                         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-                            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-                                Column(Modifier.fillMaxSize().padding(horizontal = if (wide) 24.dp else 16.dp)) {
+                            Box(
+                                Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
+                                contentAlignment = Alignment.TopCenter,
+                            ) {
+                                Column(
+                                    Modifier
+                                        .widthIn(max = HorizonSizes.pageMaxWidth)
+                                        .fillMaxSize()
+                                        .padding(horizontal = if (wide) HorizonSpacing.xl else HorizonSpacing.lg),
+                                ) {
                                     SettingsHeader(onBack = actions.toggleSettings)
                                     Box(Modifier.weight(1f).fillMaxWidth()) {
                                         SettingsScreen(
@@ -906,7 +920,7 @@ private fun Page(
                 (slideInHorizontally(
                     animationSpec = tween(HorizonMotion.MediumIn, easing = FastOutSlowInEasing),
                     initialOffsetX = { direction * it / 16 },
-                ) + fadeIn(tween(180))) togetherWith
+                ) + fadeIn(tween(HorizonMotion.ShortIn))) togetherWith
                     (slideOutHorizontally(
                         animationSpec = tween(HorizonMotion.MediumOut, easing = FastOutSlowInEasing),
                         targetOffsetX = { -direction * it / 16 },
@@ -916,17 +930,25 @@ private fun Page(
         modifier = modifier,
         label = "page",
     ) { page ->
-        Column(Modifier.fillMaxSize().padding(horizontal = if (wide) 24.dp else 16.dp)) {
-            PageHeader(page, state, actions)
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                when (page) {
-                    Destination.Play -> PlayScreen(state, wide, short, actions)
-                    Destination.Skins -> SkinsScreen(state, wide, short, actions)
-                    Destination.Content -> ContentScreen(contentTab, onContentTab, state, wide, short, actions)
-                    Destination.Installed -> InstalledScreen(state, actions, wide, short)
-                    Destination.Screenshots -> ScreenshotGallery(state.config.profileName)
-                    // The Content tabs render inside ContentScreen; Settings is a layer.
-                    Destination.Mods, Destination.Packs, Destination.Shaders, Destination.Settings -> {}
+        // Pages keep a readable measure on tablets and DeX windows; the rail still owns the edge.
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Column(
+                Modifier
+                    .widthIn(max = HorizonSizes.pageMaxWidth)
+                    .fillMaxSize()
+                    .padding(horizontal = if (wide) HorizonSpacing.xl else HorizonSpacing.lg),
+            ) {
+                PageHeader(page, state, actions, short)
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    when (page) {
+                        Destination.Play -> PlayScreen(state, wide, short, actions)
+                        Destination.Skins -> SkinsScreen(state, wide, short, actions)
+                        Destination.Content -> ContentScreen(contentTab, onContentTab, state, wide, short, actions)
+                        Destination.Installed -> InstalledScreen(state, actions, wide, short)
+                        Destination.Screenshots -> ScreenshotGallery(state.config.profileName)
+                        // The Content tabs render inside ContentScreen; Settings is a layer.
+                        Destination.Mods, Destination.Packs, Destination.Shaders, Destination.Settings -> {}
+                    }
                 }
             }
         }
@@ -971,14 +993,21 @@ private fun ContentScreen(
     }
 }
 
-/** The page's top bar: title, the account chip and the gear that opens Settings as a layer. */
+/**
+ * The page's masthead: the page title over the active instance's name, the account chip and the
+ * gear that opens Settings as a layer. Both trailing controls keep a 48dp touch size.
+ */
 @Composable
-private fun PageHeader(page: Destination, state: Snapshot, actions: LauncherActions) {
+private fun PageHeader(page: Destination, state: Snapshot, actions: LauncherActions, short: Boolean) {
     HorizonTopBar(
         title = stringResource(page.labelRes),
+        subtitle = state.config.profileName.takeIf { it.isNotBlank() && !short },
         actions = {
             AccountChip(state.account, actions.openAccount)
-            FilledTonalIconButton(onClick = actions.toggleSettings) {
+            FilledTonalIconButton(
+                onClick = actions.toggleSettings,
+                modifier = Modifier.sizeIn(minWidth = HorizonSizes.touch, minHeight = HorizonSizes.touch),
+            ) {
                 Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.shell_page_settings))
             }
         },
@@ -1052,9 +1081,16 @@ private fun AccountChip(account: Account, onClick: () -> Unit) {
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
     ) {
         Row(
-            Modifier.padding(start = if (named) 4.dp else 0.dp, end = if (named) 12.dp else 0.dp, top = if (named) 4.dp else 0.dp, bottom = if (named) 4.dp else 0.dp).height(if (named) 32.dp else 40.dp),
+            Modifier
+                .sizeIn(minWidth = HorizonSizes.touch, minHeight = HorizonSizes.touch)
+                .padding(
+                    start = if (named) HorizonSpacing.xs else 0.dp,
+                    end = if (named) HorizonSpacing.md else 0.dp,
+                    top = if (named) HorizonSpacing.xs else 0.dp,
+                    bottom = if (named) HorizonSpacing.xs else 0.dp,
+                ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = if (label != null) Arrangement.spacedBy(HorizonSpacing.sm) else Arrangement.Center,
         ) {
             Avatar(account, if (named) 32.dp else 40.dp, inChip = true, description = description)
             if (label != null) {

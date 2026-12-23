@@ -1,6 +1,7 @@
 package dev.horizon.android.launcher
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -8,11 +9,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.selection.selectable
@@ -44,10 +47,12 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
@@ -74,7 +79,7 @@ fun HorizonCard(
     val shape = HorizonShapeTokens.card
     val background = if (tonal) colors.secondaryContainer else colors.surfaceContainerLow
     val foreground = if (tonal) colors.onSecondaryContainer else colors.onSurface
-    val body: @Composable () -> Unit = { Column(Modifier.padding(16.dp), content = content) }
+    val body: @Composable () -> Unit = { Column(Modifier.padding(HorizonSpacing.lg), content = content) }
     // Material's clickable Surface overload takes a non-null lambda; keep the
     // plain overload for static cards so callers can omit onClick.
     if (onClick != null) {
@@ -114,10 +119,13 @@ fun HorizonTopBar(
         Text(
             title,
             style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
     }
+    // The bar sits on the screen's own background: no tinted container of its own.
+    val barColors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
     if (subtitle != null) {
         TopAppBar(
             title = titleText,
@@ -132,6 +140,7 @@ fun HorizonTopBar(
             },
             navigationIcon = { leading?.invoke() },
             actions = actions,
+            colors = barColors,
             windowInsets = WindowInsets(0),
         )
     } else {
@@ -139,6 +148,7 @@ fun HorizonTopBar(
             title = titleText,
             navigationIcon = { leading?.invoke() },
             actions = actions,
+            colors = barColors,
             windowInsets = WindowInsets(0),
         )
     }
@@ -161,34 +171,37 @@ fun HorizonSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
-        LazyColumn(
-            Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
-        ) {
-            item {
-                Row(
-                    Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            title,
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        if (subtitle != null) {
+        // The sheet spans the window, but its content stays a readable column, centred on wide ones.
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            LazyColumn(
+                Modifier.widthIn(max = HorizonSizes.sheetMaxWidth).fillMaxWidth(),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = HorizonSpacing.xl),
+            ) {
+                item {
+                    Row(
+                        Modifier.fillMaxWidth().padding(bottom = HorizonSpacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.md),
+                    ) {
+                        Column(Modifier.weight(1f)) {
                             Text(
-                                subtitle,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                title,
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.SemiBold,
                             )
+                            if (subtitle != null) {
+                                Text(
+                                    subtitle,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
+                        headerAction?.invoke()
                     }
-                    headerAction?.invoke()
                 }
+                content()
             }
-            content()
         }
     }
 }
@@ -203,7 +216,7 @@ fun HorizonListRow(
     title: String,
     supporting: String? = null,
     trailing: @Composable (() -> Unit)? = null,
-    shape: Shape = MaterialTheme.shapes.large,
+    shape: Shape = HorizonShapeTokens.nested,
     onClick: (() -> Unit)? = null,
 ) {
     val row: @Composable () -> Unit = {
@@ -218,16 +231,17 @@ fun HorizonListRow(
             trailingContent = trailing,
         )
     }
+    val container = Modifier.fillMaxWidth().heightIn(min = HorizonSizes.row)
     if (onClick != null) {
         Surface(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = container,
             shape = shape,
             onClick = onClick,
             content = row,
         )
     } else {
         Surface(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = container,
             shape = shape,
             content = row,
         )
@@ -238,9 +252,9 @@ fun HorizonListRow(
 @Composable
 fun HorizonSectionHeader(title: String, action: (@Composable () -> Unit)? = null) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        Modifier.fillMaxWidth().padding(vertical = HorizonSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.md),
     ) {
         Text(
             title,
@@ -261,16 +275,20 @@ fun HorizonEmptyState(
     action: (@Composable () -> Unit)? = null,
 ) {
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp),
+        Modifier.fillMaxWidth().padding(horizontal = HorizonSpacing.xl, vertical = HorizonSpacing.xxl),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
     ) {
-        Icon(
-            icon,
-            contentDescription = null,
-            modifier = Modifier.size(40.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Surface(
+            modifier = Modifier.size(HorizonSizes.iconTile),
+            shape = HorizonShapeTokens.iconTile,
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            }
+        }
         Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         if (body != null) {
             Text(
@@ -288,14 +306,14 @@ fun HorizonEmptyState(
 @Composable
 fun HorizonErrorBanner(message: String, retry: (() -> Unit)? = null, dismiss: (() -> Unit)? = null) {
     Surface(
-        shape = HorizonShapeTokens.tile,
+        shape = HorizonShapeTokens.nested,
         color = MaterialTheme.colorScheme.errorContainer,
         contentColor = MaterialTheme.colorScheme.onErrorContainer,
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = HorizonSpacing.lg, vertical = HorizonSpacing.sm),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
         ) {
             Icon(Icons.Rounded.Warning, contentDescription = null, modifier = Modifier.size(20.dp))
             Text(message, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
@@ -335,12 +353,13 @@ fun HorizonLoading(label: String? = null) {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun HorizonSegmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().heightIn(min = HorizonSizes.touch)) {
         options.forEachIndexed { index, label ->
             SegmentedButton(
                 selected = selected == index,
                 onClick = { onSelect(index) },
                 shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+                modifier = Modifier.heightIn(min = HorizonSizes.touch),
                 label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             )
         }
@@ -358,9 +377,9 @@ fun HorizonSwitchRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = HorizonSizes.row)
             .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = HorizonSpacing.lg, vertical = HorizonSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -391,6 +410,7 @@ fun HorizonConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = HorizonShapeTokens.dialog,
         title = { Text(title) },
         text = { Text(body) },
         confirmButton = {
@@ -468,7 +488,7 @@ fun ChoiceTile(label: String, detail: String, selected: Boolean, shape: RoundedC
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
     ) {
         Row(
-            Modifier.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.heightIn(min = HorizonSizes.row).padding(horizontal = HorizonSpacing.lg, vertical = HorizonSpacing.md),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {

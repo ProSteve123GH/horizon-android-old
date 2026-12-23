@@ -13,7 +13,7 @@
     <string name="settings_unknown">—</string>
     <string name="settings_footer_version">Version</string>
     <string name="settings_footer_engine">Engine</string>
-    <string name="settings_footer_abi">ABI</string>
+    <string name="settings_footer_abi">Architecture</string>
     <string name="settings_footer_build">Built</string>
     <string name="settings_footer_source">Source code</string>
     <string name="settings_footer_source_desc">Open the project repository</string>
@@ -46,27 +46,26 @@
     <string name="settings_game_files_browse">Browse game files</string>
     <string name="settings_screenshots_title">Screenshots (gallery)</string>
     <string name="settings_account_shortcut">Account and sign-in</string>
-    <string name="settings_mods_hint">Install and manage mods, resource packs and shaders from the Mods, Packs and Shaders tabs.</string>
 
     <!-- Storage location dialog -->
     <string name="storage_dialog_title">Game files location</string>
     <string name="storage_dialog_shared">Shared folder</string>
-    <string name="storage_dialog_shared_detail">%1$s — any file manager can open your worlds, mods, packs, shaders, options and reports directly.</string>
+    <string name="storage_dialog_shared_detail">%1$s, where any file manager can open your worlds, mods, packs, shaders, options and reports.</string>
     <string name="storage_dialog_move">Grant access and move files</string>
-    <string name="storage_dialog_missing">The folder is missing or unreadable. The game cannot open your worlds until this is resolved.</string>
+    <string name="storage_dialog_missing">The folder is missing or unreadable, so the game cannot open your worlds until this is fixed.</string>
     <string name="storage_dialog_recreate">Re-create empty folder</string>
     <string name="storage_dialog_moving">Moving the game files… keep Horizon open.</string>
-    <string name="storage_dialog_private_note">Logs, downloaded Minecraft files, accounts and caches always stay private.</string>
-    <string name="storage_dialog_error">Could not open the settings page. Open Settings → Apps → Horizon Android → All files access.</string>
+    <string name="storage_dialog_private_note">Logs, downloaded game files, accounts and caches always stay private.</string>
+    <string name="storage_dialog_error">Could not open the settings page; open Settings → Apps → Horizon Android → All files access.</string>
     <string name="storage_dialog_close">Close</string>
-    <string name="storage_prompt_move_back">Grant the access Android shows and the files move right away. Logs, downloaded Minecraft files, accounts and caches stay private.</string>
+    <string name="storage_prompt_move_back">Grant the access Android shows and the files move right away; logs, downloaded files, accounts and caches stay private.</string>
 
     <!-- Permission gate -->
     <string name="gate_title">Storage access required</string>
-    <string name="gate_body">Horizon Android keeps worlds, mods, packs and reports in the shared Horizon-Android folder. Android needs all-files access to read and write it.</string>
-    <string name="gate_step">Tap the button below, allow All files access for this app, then return here.</string>
+    <string name="gate_body">Horizon Android keeps worlds, mods, packs and reports in the shared Horizon-Android folder, so Android needs all-files access to read and write it.</string>
+    <string name="gate_step">Tap the button, allow All files access for this app, then return here.</string>
     <string name="gate_button">Grant all-files access</string>
-    <string name="gate_error">Could not open Android settings. Open Settings → Apps → Horizon Android → All files access.</string>
+    <string name="gate_error">Could not open Android settings; open Settings → Apps → Horizon Android → All files access.</string>
     <string name="gate_status">Waiting for storage access…</string>
 
     <!-- Splash overlay -->
@@ -92,8 +91,8 @@
     <string name="label_skins_capes">Skins &amp; capes</string>
 
     <!-- Touch layouts and launcher-side editor -->
-    <string name="touch_import">Import controls JSON</string>
-    <string name="touch_import_pick">Choose a controls JSON file</string>
+    <string name="touch_import">Import controls file</string>
+    <string name="touch_import_pick">Choose a controls file</string>
     <string name="touch_editor">Edit layout (draft)</string>
     <string name="touch_editor_done">Done</string>
     <string name="touch_editor_move">Drag a control to move it</string>
@@ -104,7 +103,7 @@
     <string name="touch_editor_custom_key">Custom key</string>
     <string name="touch_editor_save">Save profile</string>
     <string name="touch_editor_preview">Phone preview</string>
-    <string name="touch_editor_hint">Draft edits preview here. The in-game editor applies final positions precisely.</string>
+    <string name="touch_editor_hint">Draft edits preview here; the in-game editor applies final positions precisely.</string>
     <string name="touch_control_move">Move</string>
     <string name="touch_control_sprint">Sprint</string>
     <string name="touch_control_jump">Jump</string>
@@ -119,7 +118,7 @@
     <string name="touch_control_perspective">Perspective</string>
     <string name="touch_control_offhand">Offhand</string>
     <string name="touch_control_shield">Shield</string>
-    <string name="storage_conflict_note">The Horizon-Android folder already exists and holds files. Backing it up keeps those files; nothing is merged or deleted.</string>
+    <string name="storage_conflict_note">The Horizon-Android folder already has files in it; backing it up keeps them, and nothing is merged or deleted.</string>
     <string name="storage_backups">Backups</string>
     <string name="storage_restore_note">Restoring keeps the current folder as another backup.</string>
     <string name="storage_backup_and_use">Back up and use this folder</string>

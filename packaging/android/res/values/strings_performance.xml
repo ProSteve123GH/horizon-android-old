@@ -2,4 +2,34 @@
 <!-- Performance presets strings of the Compose launcher. Keys are prefixed performance_. -->
 <resources>
     <string name="performance_presets_title">Performance presets</string>
+    <string name="performance_new">New</string>
+    <string name="performance_restore_defaults">Restore engine defaults</string>
+    <string name="performance_delete_title">Delete %1$s?</string>
+    <string name="performance_delete_body">This deletes only the saved preset; the engine settings it applied stay as they are.</string>
+    <string name="performance_delete_confirm">Delete</string>
+    <string name="performance_restore_title">Restore engine defaults?</string>
+    <string name="performance_restore_confirm">Restore</string>
+    <string name="performance_edit_values">Edit values</string>
+    <string name="performance_rename">Rename</string>
+    <string name="performance_duplicate">Duplicate</string>
+    <string name="performance_delete">Delete</string>
+    <string name="performance_apply_title">Apply %1$s?</string>
+    <string name="performance_apply">Apply</string>
+    <string name="performance_preset_name">Preset name</string>
+    <string name="performance_preset_name_count">%1$d/32</string>
+    <string name="performance_on">On</string>
+    <string name="performance_off">Off</string>
+    <string name="performance_editor_title_new">New performance preset</string>
+    <string name="performance_editor_title_edit">Edit %1$s</string>
+    <string name="performance_rename_title">Rename performance preset</string>
+    <string name="performance_intro">For %1$s. Tap a preset to see every change before applying it; changes take effect the next time the game starts.</string>
+    <string name="performance_load_error">Could not load performance presets</string>
+    <string name="performance_preview_error">Could not preview %1$s</string>
+    <string name="performance_more_options">More options for %1$s</string>
+    <string name="performance_note">Close the game before applying. Only the supported settings listed in a preview change; other options, packs, worlds and launcher settings stay as they are. These presets do not guarantee a frame rate or a cooler device.</string>
+    <string name="performance_restore_body">This rewrites the supported performance settings to their engine defaults. It also marks both game graphics preset labels as Custom so the game does not claim a preset these values do not match. Other options, add-ons and worlds are not touched.</string>
+    <string name="performance_no_changes">The supported settings already match this preset, so nothing will be written.</string>
+    <string name="performance_restart_needed">Needs a game restart</string>
+    <string name="performance_restart_body">Restart the game after applying to use the new worker-thread count.</string>
+    <string name="performance_editor_hint">Tap a setting to change it. Only these supported settings are saved.</string>
 </resources>

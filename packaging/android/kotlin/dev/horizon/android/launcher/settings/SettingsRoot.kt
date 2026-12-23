@@ -26,7 +26,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -37,9 +36,10 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +48,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,6 +57,9 @@ import dev.horizon.android.R
 import dev.horizon.android.launcher.HorizonEmptyState
 import dev.horizon.android.launcher.HorizonMotion
 import dev.horizon.android.launcher.HorizonSectionHeader
+import dev.horizon.android.launcher.HorizonShapeTokens
+import dev.horizon.android.launcher.HorizonSizes
+import dev.horizon.android.launcher.HorizonSpacing
 import dev.horizon.android.launcher.HorizonTopBar
 import dev.horizon.android.launcher.LauncherActions
 import dev.horizon.android.launcher.LocalReducedMotion
@@ -95,7 +99,7 @@ fun SettingsRoot(
 
     Column(Modifier.fillMaxSize()) {
         SearchField(query, onQuery = { query = it; selectedKey = "" })
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(HorizonSpacing.md))
         AnimatedContent(
             targetState = selectedKey,
             transitionSpec = {
@@ -133,7 +137,7 @@ fun SettingsRoot(
 
 @Composable
 private fun SearchField(query: String, onQuery: (String) -> Unit) {
-    OutlinedTextField(
+    TextField(
         value = query,
         onValueChange = onQuery,
         placeholder = { Text(stringResource(R.string.settings_search)) },
@@ -146,8 +150,15 @@ private fun SearchField(query: String, onQuery: (String) -> Unit) {
             }
         },
         singleLine = true,
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth(),
+        shape = HorizonShapeTokens.chip,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent,
+        ),
+        modifier = Modifier.fillMaxWidth().heightIn(min = HorizonSizes.touch),
     )
 }
 
@@ -187,8 +198,8 @@ private fun LandingPage(
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(2),
                     modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.md),
+                    verticalArrangement = Arrangement.spacedBy(HorizonSpacing.md),
                 ) {
                     items(SettingsCategory.entries, key = { it.key }) { category ->
                         CategoryCard(
@@ -206,7 +217,7 @@ private fun LandingPage(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
                 ) {
                     SettingsCategory.entries.forEach { category ->
                         item(key = category.key) {
@@ -232,7 +243,7 @@ private fun LandingPage(
             }
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(HorizonSpacing.md),
             ) {
                 matchedCategories.forEach { category ->
                     item(key = "result-${category.key}") {
@@ -250,7 +261,7 @@ private fun LandingPage(
                         stringResource(R.string.settings_results, search),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 4.dp),
+                        modifier = Modifier.padding(top = HorizonSpacing.xs),
                     )
                 }
                 if (matchedRows.isEmpty()) {
@@ -261,12 +272,12 @@ private fun LandingPage(
                     // Group the matches under their category so a row never appears without context.
                     matchedRows.groupBy({ it.first }, { it.second }).forEach { (category, rows) ->
                         item(key = "rows-${category.key}") {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(HorizonSpacing.xs)) {
                                 Text(
                                     titleOf.getValue(category),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(start = 4.dp),
+                                    modifier = Modifier.padding(start = HorizonSpacing.xs),
                                 )
                                 SettingsRowList(
                                     rows = rows,
@@ -280,7 +291,7 @@ private fun LandingPage(
                         }
                     }
                 }
-                item(key = "search-spacer") { Spacer(Modifier.height(8.dp)) }
+                item(key = "search-spacer") { Spacer(Modifier.height(HorizonSpacing.sm)) }
             }
         }
     }
@@ -295,16 +306,19 @@ private fun CategoryCard(
     onClick: () -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = HorizonShapeTokens.panel,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().heightIn(min = if (extraWide) 156.dp else 128.dp),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            Modifier.padding(HorizonSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
+        ) {
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = HorizonShapeTokens.media,
                 color = MaterialTheme.colorScheme.secondaryContainer,
-                modifier = Modifier.size(if (extraWide) 48.dp else 42.dp),
+                modifier = Modifier.size(if (extraWide) HorizonSizes.iconTileWide else HorizonSizes.iconTile),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -318,7 +332,7 @@ private fun CategoryCard(
             Text(
                 title,
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
             )
             Text(
@@ -341,20 +355,23 @@ private fun CategoryRow(
     onClick: () -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = HorizonShapeTokens.nested,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().heightIn(min = HorizonSizes.row).padding(
+                horizontal = HorizonSpacing.md,
+                vertical = HorizonSpacing.sm,
+            ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.md),
         ) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = HorizonShapeTokens.media,
                 color = MaterialTheme.colorScheme.secondaryContainer,
-                modifier = Modifier.size(40.dp),
+                modifier = Modifier.size(HorizonSizes.iconTile),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -381,7 +398,11 @@ private fun CategoryRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null)
+            Icon(
+                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -418,10 +439,10 @@ private fun DetailPage(
                 }
             },
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(HorizonSpacing.md))
         LazyColumn(
             modifier = Modifier.fillMaxWidth().weight(1f),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
         ) {
             if (hasSectionContent) {
                 item(key = "section") { CategorySection(category, rows, scope) }
@@ -444,8 +465,10 @@ private fun DetailPage(
 private fun SettingsFooter(state: Snapshot) {
     val unknown = stringResource(R.string.settings_unknown)
     val abi = state.buildAbi.ifBlank { Build.SUPPORTED_ABIS.firstOrNull() ?: unknown }
-    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-        androidx.compose.material3.HorizontalDivider()
+    Column(
+        Modifier.fillMaxWidth().padding(top = HorizonSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
+    ) {
         HorizonSectionHeader(stringResource(R.string.settings_about))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -462,7 +485,7 @@ private fun SettingsFooter(state: Snapshot) {
             }
             FilledTonalButton(onClick = { act("repository") }) {
                 Icon(Icons.Rounded.OpenInBrowser, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(HorizonSpacing.sm))
                 Text(stringResource(R.string.settings_footer_source))
             }
         }

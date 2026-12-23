@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -36,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -153,7 +153,7 @@ fun WorldsSheet(onDismiss: () -> Unit, onPlay: () -> Unit) {
                         shown.orEmpty(),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(vertical = 4.dp),
+                        modifier = Modifier.padding(vertical = HorizonSpacing.xs),
                     )
                 }
             }
@@ -175,8 +175,8 @@ fun WorldsSheet(onDismiss: () -> Unit, onPlay: () -> Unit) {
                     Row(
                         Modifier.fillMaxWidth()
                             .then(if (reduced) Modifier else Modifier.animateItem())
-                            .padding(bottom = if (columns == 2) 8.dp else 0.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            .padding(bottom = if (columns == 2) HorizonSpacing.sm else 0.dp),
+                        horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
                     ) {
                         row.forEachIndexed { column, world ->
                             val index = rowIndex * columns + column
@@ -184,9 +184,9 @@ fun WorldsSheet(onDismiss: () -> Unit, onPlay: () -> Unit) {
                                 WorldRow(
                                     world = world,
                                     shape = if (columns == 2) {
-                                        RoundedCornerShape(20.dp)
+                                        HorizonShapeTokens.panel
                                     } else {
-                                        connectedShape(index, current.worlds.size, outer = 24)
+                                        connectedShape(index, current.worlds.size, outer = 20)
                                     },
                                     onLaunch = { launch(world) },
                                     onRename = {
@@ -271,7 +271,7 @@ fun WorldsSheet(onDismiss: () -> Unit, onPlay: () -> Unit) {
 @Composable
 private fun WorldRow(
     world: World,
-    shape: RoundedCornerShape,
+    shape: Shape,
     onLaunch: () -> Unit,
     onRename: () -> Unit,
     onDuplicate: () -> Unit,
@@ -330,9 +330,9 @@ private fun WorldIcon(world: World) {
         world.icon?.let { path -> BitmapFactory.decodeFile(path) }
     }
     Surface(
-        modifier = Modifier.size(56.dp),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        modifier = Modifier.size(HorizonSizes.iconTileWide),
+        shape = HorizonShapeTokens.media,
+        color = MaterialTheme.colorScheme.secondaryContainer,
     ) {
         if (bitmap != null) {
             Image(
@@ -346,8 +346,8 @@ private fun WorldIcon(world: World) {
                 Icon(
                     Icons.Rounded.Public,
                     null,
-                    Modifier.size(26.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Modifier.size(24.dp),
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
             }
         }

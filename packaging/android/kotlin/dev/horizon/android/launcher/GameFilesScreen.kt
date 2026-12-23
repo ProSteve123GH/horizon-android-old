@@ -44,11 +44,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -207,6 +207,8 @@ fun GameFilesScreen(root: File, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         HorizonTopBar(
             title = stringResource(R.string.game_files_title),
+            // The masthead carries the open folder; the breadcrumb below keeps the full path.
+            subtitle = current.name,
             leading = {
                 IconButton(onClick = { navigateUp() }) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.game_files_up))
@@ -214,8 +216,8 @@ fun GameFilesScreen(root: File, onBack: () -> Unit) {
             },
         )
         Column(
-            Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            Modifier.fillMaxWidth().weight(1f).padding(horizontal = HorizonSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(HorizonSpacing.xs),
         ) {
             HorizonSegmented(
                 options = listOf(
@@ -281,7 +283,8 @@ fun GameFilesScreen(root: File, onBack: () -> Unit) {
                 checked = advanced,
                 onCheckedChange = { advanced = it },
             )
-            HorizontalDivider()
+            // Space, not a divider, separates the controls from the listing.
+            Spacer(Modifier.height(HorizonSpacing.sm))
             AnimatedContent(
                 targetState = usePrivate,
                 transitionSpec = {
@@ -336,7 +339,7 @@ fun GameFilesScreen(root: File, onBack: () -> Unit) {
                         )
                         else -> LazyColumn(
                             Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalArrangement = Arrangement.spacedBy(HorizonSpacing.xxs),
                         ) {
                             items(files, key = { it.absolutePath }) { entry ->
                                 // The path is the stable key, so pasted or deleted rows slide
@@ -538,27 +541,47 @@ private fun FileRow(
     modifier: Modifier = Modifier,
     menuItems: @Composable ColumnScope.() -> Unit,
 ) {
-    Row(
-        modifier.fillMaxWidth().clickable(onClick = onOpen).padding(vertical = 8.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    // A kit row: flat tonal surface, rounded corners, an icon tile and a 56dp minimum height,
+    // so the listing reads as the same material as the rest of the launcher.
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = HorizonShapeTokens.nested,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
-        Icon(
-            if (file.isDirectory) Icons.Rounded.Folder else Icons.AutoMirrored.Rounded.InsertDriveFile,
-            null,
-            Modifier.size(24.dp),
-            tint = MaterialTheme.colorScheme.primary,
-        )
-        Spacer(Modifier.width(10.dp))
-        Text(file.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Box {
-            IconButton(onClick = onMenu) {
-                Icon(Icons.Rounded.MoreVert, stringResource(R.string.files_actions, file.name))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onOpen)
+                .heightIn(min = HorizonSizes.row)
+                .padding(horizontal = HorizonSpacing.md, vertical = HorizonSpacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                shape = HorizonShapeTokens.iconTile,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.size(HorizonSizes.iconTile),
+            ) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(
+                        if (file.isDirectory) Icons.Rounded.Folder else Icons.AutoMirrored.Rounded.InsertDriveFile,
+                        null,
+                        Modifier.size(22.dp),
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
             }
-            DropdownMenu(
-                expanded = menuExpanded,
-                onDismissRequest = onDismissMenu,
-                content = menuItems,
-            )
+            Spacer(Modifier.width(HorizonSpacing.md))
+            Text(file.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Box {
+                IconButton(onClick = onMenu) {
+                    Icon(Icons.Rounded.MoreVert, stringResource(R.string.files_actions, file.name))
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = onDismissMenu,
+                    content = menuItems,
+                )
+            }
         }
     }
 }

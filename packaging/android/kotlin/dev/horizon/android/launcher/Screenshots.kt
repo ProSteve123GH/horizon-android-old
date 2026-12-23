@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -35,7 +36,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.Close
@@ -56,10 +56,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -116,12 +112,17 @@ data class ScreenshotItem(
     val mime: String,
 )
 
-data class ScreenshotGalleryState(val items: List<ScreenshotItem>, val error: String?)
+data class ScreenshotGalleryState(
+    val items: List<ScreenshotItem>,
+    val error: String? = null,
+    /** Localized fallback text for a failure that carries no message of its own. */
+    val errorRes: Int? = null,
+)
 
-enum class ScreenshotOrder(val value: String, val label: String) {
-    Newest("newest", "Newest"),
-    Oldest("oldest", "Oldest"),
-    Name("name", "Name"),
+enum class ScreenshotOrder(val value: String, val labelRes: Int) {
+    Newest("newest", R.string.shots_sort_newest),
+    Oldest("oldest", R.string.shots_sort_oldest),
+    Name("name", R.string.shots_sort_name),
 }
 
 object Screenshots {
@@ -132,9 +133,9 @@ object Screenshots {
      */
     fun load(order: ScreenshotOrder): ScreenshotGalleryState {
         val text = runCatching { NativeBridge.screenshots(order.value) }.getOrNull()
-            ?: return ScreenshotGalleryState(emptyList(), "The screenshot gallery is unavailable.")
+            ?: return ScreenshotGalleryState(emptyList(), errorRes = R.string.shots_unavailable)
         val root = runCatching { JSONObject(text) }.getOrNull()
-            ?: return ScreenshotGalleryState(emptyList(), "The screenshot gallery returned an invalid reply.")
+            ?: return ScreenshotGalleryState(emptyList(), errorRes = R.string.shots_invalid_reply)
         val items = root.optJSONArray("items")?.let { array ->
             List(array.length()) { index ->
                 val item = array.getJSONObject(index)
@@ -181,10 +182,12 @@ fun ScreenshotGallery(activeInstance: String) {
 
     val items = state?.items.orEmpty()
     val profiles = items.map { it.profile }.distinct()
+    val errorRes = state?.errorRes
+    val errorText = state?.error ?: if (errorRes != null) stringResource(errorRes) else null
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -199,7 +202,7 @@ fun ScreenshotGallery(activeInstance: String) {
         }
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -221,31 +224,27 @@ fun ScreenshotGallery(activeInstance: String) {
                     onClick = { grouped = !grouped },
                     label = { Text(stringResource(R.string.shots_group)) },
                     leadingIcon = { Icon(Icons.Rounded.Workspaces, null, Modifier.size(18.dp)) },
+                    modifier = Modifier.heightIn(min = HorizonSizes.touch),
                 )
             }
             IconButton(onClick = { refresh++ }) {
                 Icon(Icons.Rounded.Refresh, stringResource(R.string.shots_refresh))
             }
         }
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-            ScreenshotOrder.entries.forEachIndexed { index, value ->
-                SegmentedButton(
-                    selected = order == value,
-                    onClick = { order = value },
-                    shape = SegmentedButtonDefaults.itemShape(index, ScreenshotOrder.entries.size),
-                    label = { Text(value.label, maxLines = 1) },
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
+        HorizonSegmented(
+            options = ScreenshotOrder.entries.map { stringResource(it.labelRes) },
+            selected = ScreenshotOrder.entries.indexOf(order),
+            onSelect = { order = ScreenshotOrder.entries[it] },
+        )
+        Spacer(Modifier.height(HorizonSpacing.sm))
         actionError?.let { message ->
             HorizonErrorBanner(message, dismiss = { actionError = null })
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(HorizonSpacing.sm))
         }
         // Loading, empty, error and grid are one region: fading between them keeps the page
         // from snapping while a load or a refresh lands.
         val region = when {
-            state?.error != null -> "error"
+            errorText != null -> "error"
             items.isEmpty() && loading -> "loading"
             items.isEmpty() -> "empty"
             else -> "grid"
@@ -266,7 +265,7 @@ fun ScreenshotGallery(activeInstance: String) {
             // Same-size branches keep the region steady while the state crossfades.
             Box(Modifier.fillMaxSize()) {
                 when (shown) {
-                    "error" -> GalleryError(state?.error.orEmpty()) { refresh++ }
+                    "error" -> GalleryError(errorText.orEmpty()) { refresh++ }
                     "loading" -> HorizonLoading()
                     "empty" -> EmptyGallery(activeInstance)
                     else -> ScreenshotGrid(
@@ -315,17 +314,7 @@ fun ScreenshotGallery(activeInstance: String) {
 
 @Composable
 private fun GalleryError(message: String, retry: () -> Unit) {
-    Surface(
-        color = MaterialTheme.colorScheme.errorContainer,
-        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-        shape = RoundedCornerShape(20.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(message, style = MaterialTheme.typography.bodyMedium)
-            OutlinedButton(onClick = retry) { Text(stringResource(R.string.shots_try_again)) }
-        }
-    }
+    HorizonErrorBanner(message = message, retry = retry)
 }
 
 @Composable
@@ -358,9 +347,9 @@ private fun ScreenshotGrid(
     LazyVerticalGrid(
         columns = GridCells.Adaptive(132.dp),
         modifier = modifier,
-        contentPadding = PaddingValues(bottom = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(bottom = HorizonSpacing.xl),
+        horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
+        verticalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
     ) {
         if (grouped) {
             screenshots.groupBy { it.profile }.values.forEach { group ->
@@ -370,11 +359,11 @@ private fun ScreenshotGrid(
                     span = { GridItemSpan(maxLineSpan) },
                 ) {
                     Text(
-                        "$instance (${group.size})",
+                        stringResource(R.string.shots_instance_count, instance, group.size),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = 4.dp),
+                        modifier = Modifier.padding(top = HorizonSpacing.xs),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -413,8 +402,8 @@ private fun ScreenshotTile(
     Card(
         onClick = onClick,
         modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        shape = HorizonShapeTokens.media,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(1.5f)) {
             ScreenshotThumbnail(item, Modifier.fillMaxSize())
@@ -423,16 +412,23 @@ private fun ScreenshotTile(
                 contentColor = Color.White,
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
             ) {
-                Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                Column(Modifier.padding(horizontal = HorizonSpacing.sm, vertical = 6.dp)) {
                     Text(
                         item.name,
                         style = MaterialTheme.typography.labelMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    val width = item.width
+                    val height = item.height
+                    val dimensions = if (width != null && height != null) {
+                        stringResource(R.string.shots_dimensions, width, height)
+                    } else {
+                        null
+                    }
                     val detail = listOfNotNull(
                         if (showInstance) item.instance else null,
-                        item.width?.let { width -> item.height?.let { height -> "$width × $height" } },
+                        dimensions,
                     ).joinToString(" · ")
                     if (detail.isNotBlank()) {
                         Text(
@@ -479,7 +475,7 @@ private fun ScreenshotThumbnail(item: ScreenshotItem, modifier: Modifier = Modif
         } else if (failed) {
             Icon(
                 Icons.Rounded.BrokenImage,
-                "Preview unavailable",
+                stringResource(R.string.shots_preview_unavailable),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
@@ -503,20 +499,20 @@ private fun ScreenshotPreview(
             Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 PreviewImage(item)
                 Row(
-                    Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(8.dp),
+                    Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(HorizonSpacing.sm),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(
                         onClick = onDismiss,
                         colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
                     ) {
-                        Icon(Icons.Rounded.Close, "Close preview")
+                        Icon(Icons.Rounded.Close, stringResource(R.string.shots_close_preview))
                     }
                     Text(
                         item.name,
                         color = Color.White,
                         style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                        modifier = Modifier.weight(1f).padding(horizontal = HorizonSpacing.xs),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -524,13 +520,13 @@ private fun ScreenshotPreview(
                         onClick = onShare,
                         colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
                     ) {
-                        Icon(Icons.Rounded.Share, "Share screenshot")
+                        Icon(Icons.Rounded.Share, stringResource(R.string.shots_share))
                     }
                     IconButton(
                         onClick = onDelete,
                         colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
                     ) {
-                        Icon(Icons.Rounded.DeleteOutline, "Delete screenshot")
+                        Icon(Icons.Rounded.DeleteOutline, stringResource(R.string.shots_delete))
                     }
                 }
                 Surface(
@@ -538,19 +534,30 @@ private fun ScreenshotPreview(
                     contentColor = Color.White,
                     modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter),
                 ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Column(
+                        Modifier.padding(HorizonSpacing.lg),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        val width = item.width
+                        val height = item.height
+                        val dimensions = if (width != null && height != null) {
+                            stringResource(R.string.shots_dimensions, width, height)
+                        } else {
+                            null
+                        }
+                        val date = formatScreenshotDate(item.modified)
                         Text(
                             listOfNotNull(
-                                item.width?.let { width -> item.height?.let { height -> "$width × $height" } },
+                                dimensions,
                                 formatScreenshotSize(item.size),
-                                formatScreenshotDate(item.modified),
+                                date,
                                 item.instance,
                             ).joinToString(" · "),
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.White.copy(alpha = 0.85f),
                         )
                         Text(
-                            "Pinch to zoom · drag to pan",
+                            stringResource(R.string.shots_zoom_hint),
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White.copy(alpha = 0.65f),
                         )
@@ -618,12 +625,12 @@ private fun PreviewImage(item: ScreenshotItem) {
                 Icon(
                     Icons.Rounded.BrokenImage,
                     null,
-                    Modifier.size(48.dp),
+                    Modifier.size(HorizonSizes.touch),
                     tint = Color.White.copy(alpha = 0.7f),
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(HorizonSpacing.sm))
                 Text(
-                    "This screenshot is no longer available.",
+                    stringResource(R.string.shots_gone),
                     color = Color.White.copy(alpha = 0.8f),
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -641,13 +648,11 @@ private fun DeleteScreenshotDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = HorizonShapeTokens.dialog,
         icon = { Icon(Icons.Rounded.DeleteOutline, null) },
-        title = { Text("Delete screenshot?") },
+        title = { Text(stringResource(R.string.shots_delete_title)) },
         text = {
-            Text(
-                "\"${item.name}\" will be removed from this device. This cannot be undone. " +
-                    "A copy already shared or exported to Pictures is not affected.",
-            )
+            Text(stringResource(R.string.shots_delete_body, item.name))
         },
         confirmButton = {
             TextButton(
@@ -655,9 +660,11 @@ private fun DeleteScreenshotDialog(
                 colors = ButtonDefaults.textButtonColors(
                     contentColor = MaterialTheme.colorScheme.error,
                 ),
-            ) { Text("Delete") }
+            ) { Text(stringResource(R.string.shots_delete_confirm)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.launcher_cancel)) }
+        },
     )
 }
 
@@ -682,9 +689,9 @@ private fun shareScreenshot(context: Context, item: ScreenshotItem) {
         clipData = ClipData.newRawUri(item.name, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    runCatching { context.startActivity(Intent.createChooser(send, "Share screenshot")) }
+    runCatching { context.startActivity(Intent.createChooser(send, context.getString(R.string.shots_share))) }
         .onFailure {
-            Toast.makeText(context, "No app can share this screenshot.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.shots_share_failed), Toast.LENGTH_SHORT).show()
         }
 }
 
@@ -731,7 +738,8 @@ private fun formatScreenshotSize(bytes: Long): String = when {
     else -> "$bytes B"
 }
 
+@Composable
 private fun formatScreenshotDate(millis: Long): String =
-    if (millis <= 0) "Unknown date"
+    if (millis <= 0) stringResource(R.string.shots_unknown_date)
     else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
         .format(Date(millis))

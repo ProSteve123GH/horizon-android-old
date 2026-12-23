@@ -81,7 +81,8 @@ class LauncherActivity : ComponentActivity() {
                             if (reducedMotion) {
                                 fadeIn(tween(100)) togetherWith fadeOut(tween(0))
                             } else {
-                                fadeIn(tween(250)) togetherWith fadeOut(tween(200))
+                                // Short crossfade between startup branches, on the shared motion scale.
+                                fadeIn(tween(HorizonMotion.ShortIn)) togetherWith fadeOut(tween(HorizonMotion.ShortOut))
                             }
                         },
                         modifier = Modifier.fillMaxSize(),

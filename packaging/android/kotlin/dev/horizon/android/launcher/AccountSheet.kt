@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -20,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -37,7 +37,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -47,13 +46,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -75,21 +74,21 @@ fun AccountSheet(state: Snapshot, actions: LauncherActions, onDismiss: () -> Uni
             // Wide windows: who you are on the left, how to sign in on the right.
             // The whole sheet scrolls; the identity column centres against the sign-in column's height.
             Row(
-                Modifier.fillMaxWidth().then(scroll).padding(horizontal = 24.dp).padding(bottom = 24.dp).height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                Modifier.fillMaxWidth().then(scroll).padding(horizontal = HorizonSpacing.xl)
+                    .padding(bottom = HorizonSpacing.xl).height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.xl),
             ) {
                 Column(
                     Modifier.weight(0.85f).fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+                    verticalArrangement = Arrangement.spacedBy(HorizonSpacing.md, Alignment.CenterVertically),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     AccountIdentity(state, actions)
                     SavedAccounts(state.account, onDismiss)
                 }
-                VerticalDivider()
                 Column(
                     Modifier.weight(1.15f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(HorizonSpacing.md),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     AccountForm(
@@ -102,13 +101,14 @@ fun AccountSheet(state: Snapshot, actions: LauncherActions, onDismiss: () -> Uni
             }
         } else {
             Column(
-                Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp).then(scroll),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                Modifier.fillMaxWidth().padding(horizontal = HorizonSpacing.xl)
+                    .padding(bottom = HorizonSpacing.xxl).then(scroll),
+                verticalArrangement = Arrangement.spacedBy(HorizonSpacing.md),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 AccountIdentity(state, actions)
                 SavedAccounts(state.account, onDismiss)
-                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                Spacer(Modifier.height(HorizonSpacing.md))
                 AccountForm(
                     account = state.account,
                     elyOpen = elyOpen,
@@ -150,71 +150,84 @@ private fun SavedAccounts(account: Account, onDismiss: () -> Unit) {
     )
     Column(
         Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(HorizonSpacing.xs),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            "Saved accounts",
+            stringResource(R.string.account_saved_title),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
         )
         val offlineSelected = account.saved.none { it.selected }
-        Surface(
+        SavedAccountRow(
+            icon = Icons.Rounded.Person,
+            title = offlineLabel,
+            detail = null,
+            selected = offlineSelected,
             onClick = {
                 act("select_offline")
                 onDismiss()
             },
-            shape = RoundedCornerShape(18.dp),
-            color = if (offlineSelected) MaterialTheme.colorScheme.secondaryContainer
-            else MaterialTheme.colorScheme.surfaceContainer,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(Icons.Rounded.Person, null, Modifier.size(20.dp))
-                Text(
-                    offlineLabel,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (offlineSelected) Icon(Icons.Rounded.Check, "Selected")
-            }
-        }
+        )
         account.saved.forEach { saved ->
-            Surface(
+            SavedAccountRow(
+                icon = if (saved.provider == "ely") Icons.Rounded.Public else Icons.Rounded.Person,
+                title = saved.name,
+                detail = if (saved.provider == "ely") "Ely.by" else "Microsoft",
+                selected = saved.selected,
                 onClick = {
                     act("select_account", saved.key)
                     onDismiss()
                 },
-                shape = RoundedCornerShape(18.dp),
-                color = if (saved.selected) MaterialTheme.colorScheme.secondaryContainer
-                else MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+/** One saved identity: an icon tile, the name and provider, and the selected state. */
+@Composable
+private fun SavedAccountRow(
+    icon: ImageVector,
+    title: String,
+    detail: String?,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        shape = HorizonShapeTokens.nested,
+        color = if (selected) colors.primaryContainer else colors.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier
+                .heightIn(min = HorizonSizes.row)
+                .padding(horizontal = HorizonSpacing.md, vertical = HorizonSpacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.md),
+        ) {
+            Surface(
+                shape = HorizonShapeTokens.iconTile,
+                color = if (selected) colors.secondaryContainer else colors.surfaceContainerHighest,
+                modifier = Modifier.size(HorizonSizes.iconTile),
             ) {
-                Row(
-                    Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(
-                        if (saved.provider == "ely") Icons.Rounded.Public else Icons.Rounded.Person,
-                        null,
-                        Modifier.size(20.dp),
-                    )
-                    Column(Modifier.weight(1f)) {
-                        Text(saved.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            if (saved.provider == "ely") "Ely.by" else "Microsoft",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (saved.selected) Icon(Icons.Rounded.Check, "Selected")
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(icon, null, Modifier.size(20.dp))
                 }
+            }
+            Column(Modifier.weight(1f)) {
+                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (detail != null) {
+                    Text(
+                        detail,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                    )
+                }
+            }
+            if (selected) {
+                Icon(Icons.Rounded.Check, stringResource(R.string.account_selected), Modifier.size(20.dp))
             }
         }
     }
@@ -229,12 +242,16 @@ private fun ElyForm(account: Account, onBack: () -> Unit) {
     var showPassword by remember { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(HorizonSpacing.md),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Ely.by account", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Text(
-            "Credentials go only to authserver.ely.by and are not saved on this device.",
+            stringResource(R.string.account_ely_title),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+        )
+        Text(
+            stringResource(R.string.account_ely_note),
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -242,20 +259,25 @@ private fun ElyForm(account: Account, onBack: () -> Unit) {
         OutlinedTextField(
             value = username,
             onValueChange = { username = it },
-            label = { Text("Username or email") },
+            label = { Text(stringResource(R.string.account_username)) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
         OutlinedTextField(
             value = password,
             onValueChange = { password = it },
-            label = { Text("Password") },
+            label = { Text(stringResource(R.string.account_password)) },
             singleLine = true,
             visualTransformation = if (showPassword) androidx.compose.ui.text.input.VisualTransformation.None
             else PasswordVisualTransformation(),
             trailingIcon = {
                 TextButton(onClick = { showPassword = !showPassword }) {
-                    Text(if (showPassword) "Hide" else "Show")
+                    Text(
+                        stringResource(
+                            if (showPassword) R.string.account_hide_password
+                            else R.string.account_show_password,
+                        ),
+                    )
                 }
             },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -264,7 +286,7 @@ private fun ElyForm(account: Account, onBack: () -> Unit) {
         OutlinedTextField(
             value = otp,
             onValueChange = { otp = it },
-            label = { Text("Two-factor code (optional)") },
+            label = { Text(stringResource(R.string.account_two_factor)) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.fillMaxWidth(),
@@ -282,11 +304,13 @@ private fun ElyForm(account: Account, onBack: () -> Unit) {
                 password = ""
             },
             enabled = username.isNotBlank() && password.isNotEmpty() && !account.pending,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        ) { Text("Sign in with Ely.by") }
+            modifier = Modifier.fillMaxWidth().heightIn(min = HorizonSizes.touch),
+        ) { Text(stringResource(R.string.account_sign_in_ely)) }
         if (account.pending) {
             LinearWavyProgressIndicator(Modifier.fillMaxWidth())
-            TextButton(onClick = { act("cancel_login") }) { Text("Cancel sign-in") }
+            TextButton(onClick = { act("cancel_login") }) {
+                Text(stringResource(R.string.account_cancel_sign_in))
+            }
         }
         if (account.message.isNotBlank()) {
             Text(
@@ -345,7 +369,7 @@ private fun AccountIdentity(state: Snapshot, actions: LauncherActions) {
                     contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.Logout, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(HorizonSpacing.sm))
                     Text(stringResource(R.string.account_sign_out))
                 }
             },
@@ -356,19 +380,28 @@ private fun AccountIdentity(state: Snapshot, actions: LauncherActions) {
         OutlinedButton(
             onClick = { confirm = true },
             contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+            modifier = Modifier.heightIn(min = HorizonSizes.touch),
         ) {
             Icon(Icons.AutoMirrored.Rounded.Logout, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Log out")
+            Spacer(Modifier.width(HorizonSpacing.sm))
+            Text(stringResource(R.string.account_sign_out))
         }
     } else {
         FilledTonalButton(
-            onClick = { actions.edit("name", "Offline player name", "", "Up to 16 characters") },
+            onClick = {
+                actions.edit(
+                    "name",
+                    stringResource(R.string.account_offline_name_title),
+                    "",
+                    stringResource(R.string.account_offline_name_hint),
+                )
+            },
             contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+            modifier = Modifier.heightIn(min = HorizonSizes.touch),
         ) {
             Icon(Icons.AutoMirrored.Rounded.Login, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Log in offline")
+            Spacer(Modifier.width(HorizonSpacing.sm))
+            Text(stringResource(R.string.account_log_in_offline))
         }
     }
 }
@@ -378,56 +411,94 @@ private fun AccountIdentity(state: Snapshot, actions: LauncherActions) {
 private fun AccountSignIn(account: Account, onEly: () -> Unit) {
     account.code?.let { code ->
         Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.primaryContainer,
+            shape = HorizonShapeTokens.card,
+            color = MaterialTheme.colorScheme.secondaryContainer,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                Modifier.padding(HorizonSpacing.lg),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
+            ) {
                 Text(stringResource(R.string.account_code_heading), style = MaterialTheme.typography.labelLarge)
                 Text(
                     code.userCode,
                     style = MaterialTheme.typography.displaySmall,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = { act("copy_code") }) {
+                Row(horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.sm)) {
+                    FilledTonalButton(
+                        onClick = { act("copy_code") },
+                        modifier = Modifier.heightIn(min = HorizonSizes.touch),
+                    ) {
                         Icon(Icons.Rounded.ContentCopy, null, Modifier.size(18.dp))
-                        Text("  Copy")
+                        Spacer(Modifier.width(HorizonSpacing.sm))
+                        Text(stringResource(R.string.account_copy_code))
                     }
-                    Button(onClick = { act("open_link") }) {
+                    Button(
+                        onClick = { act("open_link") },
+                        modifier = Modifier.heightIn(min = HorizonSizes.touch),
+                    ) {
                         Icon(Icons.Rounded.OpenInBrowser, null, Modifier.size(18.dp))
-                        Text("  Open Microsoft")
+                        Spacer(Modifier.width(HorizonSpacing.sm))
+                        Text(stringResource(R.string.account_open_microsoft))
                     }
                 }
             }
         }
     }
     val message = account.message.ifBlank {
-        if (account.signedIn) "Account saved securely. Sessions renew automatically."
-        else "Your password is entered in Microsoft's browser, never here."
+        if (account.signedIn) stringResource(R.string.account_saved_secure)
+        else stringResource(R.string.account_password_note)
     }
-    Text(message, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(
+        message,
+        textAlign = TextAlign.Center,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth(),
+    )
     if (account.needsReview) {
-        OutlinedButton(onClick = { act("review_app") }) { Text("Request Minecraft API approval") }
+        OutlinedButton(
+            onClick = { act("review_app") },
+            modifier = Modifier.fillMaxWidth().heightIn(min = HorizonSizes.touch),
+        ) { Text(stringResource(R.string.account_request_approval)) }
     }
     if (account.pending) {
         LinearWavyProgressIndicatorCompat()
-        OutlinedButton(onClick = { act("cancel_login") }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Text("Cancel sign-in")
+        OutlinedButton(
+            onClick = { act("cancel_login") },
+            modifier = Modifier.fillMaxWidth().heightIn(min = HorizonSizes.touch),
+        ) {
+            Text(stringResource(R.string.account_cancel_sign_in))
         }
     } else {
-        Button(onClick = { act("sign_in") }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Text(if (account.signedIn) "Switch Microsoft account" else "Sign in with Microsoft")
+        Button(
+            onClick = { act("sign_in") },
+            modifier = Modifier.fillMaxWidth().heightIn(min = HorizonSizes.touch),
+        ) {
+            Text(
+                stringResource(
+                    if (account.signedIn) R.string.account_switch_microsoft
+                    else R.string.account_sign_in_microsoft,
+                ),
+            )
         }
-        FilledTonalButton(onClick = { act("device_sign_in") }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Text("Use a device code instead")
+        FilledTonalButton(
+            onClick = { act("device_sign_in") },
+            modifier = Modifier.fillMaxWidth().heightIn(min = HorizonSizes.touch),
+        ) {
+            Text(stringResource(R.string.account_use_device_code))
         }
-        OutlinedButton(onClick = onEly, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+        OutlinedButton(
+            onClick = onEly,
+            modifier = Modifier.fillMaxWidth().heightIn(min = HorizonSizes.touch),
+        ) {
             Icon(Icons.Rounded.Public, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Sign in with Ely.by")
+            Spacer(Modifier.width(HorizonSpacing.sm))
+            Text(stringResource(R.string.account_sign_in_ely))
         }
     }
 }

@@ -8,7 +8,7 @@
     <!-- Category naming -->
     <string name="settings_category_mods_title">Mods</string>
     <string name="settings_category_mods_subtitle">Content mods, resource packs and shader packs</string>
-    <string name="settings_mods_tabs_hint">Install and manage mods, resource packs and shader packs from the Mods, Resource packs and Shader packs tabs.</string>
+    <string name="settings_mods_tabs_hint">Install and manage mods, packs and shaders from the Content tabs.</string>
 
     <!-- Import dialogs -->
     <string name="settings_import_title">Importing</string>
@@ -20,29 +20,51 @@
 
     <!-- Remove dialogs -->
     <string name="settings_remove_addon_title">Remove add-on?</string>
-    <string name="settings_remove_addon_body">Deletes only %1$s from this profile. This cannot be undone.</string>
+    <string name="settings_remove_addon_body">Deletes only %1$s from this profile; this cannot be undone.</string>
     <string name="settings_remove_native_title">Remove native source bundle?</string>
-    <string name="settings_remove_native_body">Deletes %1$s and, when present, its matching content mirror from this profile. This cannot be undone.</string>
+    <string name="settings_remove_native_body">Deletes %1$s and its matching content mirror, when present, from this profile; this cannot be undone.</string>
     <string name="settings_remove_confirm">Remove</string>
     <string name="settings_cancel">Cancel</string>
 
     <!-- Account sheet -->
     <string name="account_offline_label">Offline: %1$s</string>
     <string name="account_player_default">Player</string>
+    <string name="account_saved_title">Saved accounts</string>
+    <string name="account_selected">Selected</string>
     <string name="account_sign_out_title">Sign out?</string>
-    <string name="account_sign_out_body">Sign out of %1$s? You can sign in again at any time. Your worlds stay where they are.</string>
-    <string name="account_sign_out_offline_body">The offline name is cleared. Your worlds stay where they are.</string>
+    <string name="account_sign_out_body">Sign out of %1$s? You can sign in again any time, and your worlds stay.</string>
+    <string name="account_sign_out_offline_body">The offline name is cleared, and your worlds stay.</string>
     <string name="account_sign_out">Log out</string>
     <string name="account_back_to_sign_in">Back to Microsoft or offline sign-in</string>
     <string name="account_code_heading">Enter this code on the Microsoft page</string>
+    <string name="account_ely_title">Ely.by account</string>
+    <string name="account_ely_note">Credentials go only to authserver.ely.by and are not saved on this device.</string>
+    <string name="account_username">Username or email</string>
+    <string name="account_password">Password</string>
+    <string name="account_show_password">Show</string>
+    <string name="account_hide_password">Hide</string>
+    <string name="account_two_factor">Two-factor code (optional)</string>
+    <string name="account_sign_in_ely">Sign in with Ely.by</string>
+    <string name="account_cancel_sign_in">Cancel sign-in</string>
+    <string name="account_log_in_offline">Log in offline</string>
+    <string name="account_offline_name_title">Offline player name</string>
+    <string name="account_offline_name_hint">Up to 16 characters</string>
+    <string name="account_copy_code">Copy</string>
+    <string name="account_open_microsoft">Open Microsoft</string>
+    <string name="account_request_approval">Request Minecraft API approval</string>
+    <string name="account_use_device_code">Use a device code instead</string>
+    <string name="account_sign_in_microsoft">Sign in with Microsoft</string>
+    <string name="account_switch_microsoft">Switch Microsoft account</string>
+    <string name="account_saved_secure">Account saved securely; sessions renew automatically.</string>
+    <string name="account_password_note">Your password is entered in Microsoft\'s browser, never here.</string>
 
     <!-- Storage -->
     <string name="storage_all_files_access">All files access</string>
     <string name="storage_shared_storage">Shared storage</string>
     <string name="storage_app_storage">App storage</string>
-    <string name="storage_app_storage_detail">%1$s — private to Horizon; Android file managers cannot open these files.</string>
+    <string name="storage_app_storage_detail">%1$s, private to Horizon; Android file managers cannot open these files.</string>
     <string name="storage_prompt_title">Move game files to shared storage?</string>
-    <string name="storage_prompt_body">Horizon can keep worlds, mods, packs, shaders, options and shareable reports in %1$s, so any file manager can open them directly.</string>
+    <string name="storage_prompt_body">Horizon can keep worlds, mods, packs, shaders, options and reports in %1$s so any file manager can open them.</string>
     <string name="storage_prompt_grant">Grant access and move</string>
     <string name="storage_prompt_not_now">Not now</string>
 </resources>

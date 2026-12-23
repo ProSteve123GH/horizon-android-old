@@ -76,9 +76,9 @@ private fun SliderDialog(choose: Overlay.Choose, renderScale: Int, onDismiss: ()
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(choose.options.title, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 4.dp)) },
+        title = { Text(choose.options.title, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = HorizonSpacing.xs)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(HorizonSpacing.md)) {
                 if (choose.options.help.isNotBlank()) {
                     Text(
                         choose.options.help,
@@ -137,7 +137,7 @@ fun ChooseDialog(choose: Overlay.Choose, renderScale: Int, onDismiss: () -> Unit
     val reducedMotion = LocalReducedMotion.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(choose.options.title, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 4.dp)) },
+        title = { Text(choose.options.title, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = HorizonSpacing.xs)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (choose.options.help.isNotBlank()) {
@@ -145,14 +145,14 @@ fun ChooseDialog(choose: Overlay.Choose, renderScale: Int, onDismiss: () -> Unit
                         choose.options.help,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 12.dp),
+                        modifier = Modifier.padding(bottom = HorizonSpacing.md),
                     )
                 }
                 if (isLandscape() && choices.size > 2) {
                     // Sideways the dialog is short: tiles pair up so most lists fit without scrolling.
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(HorizonSpacing.sm)) {
                         choices.chunked(2).forEach { pair ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.height(IntrinsicSize.Min)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.sm), modifier = Modifier.height(IntrinsicSize.Min)) {
                                 pair.forEach { c ->
                                     Box(Modifier.weight(1f).fillMaxHeight()) {
                                         ChoiceTile(c.label, c.detail, picked == c.value, RoundedCornerShape(16.dp)) { picked = c.value }
@@ -163,7 +163,7 @@ fun ChooseDialog(choose: Overlay.Choose, renderScale: Int, onDismiss: () -> Unit
                         }
                     }
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(HorizonSpacing.xxs)) {
                         choices.forEachIndexed { i, c ->
                             ChoiceTile(c.label, c.detail, picked == c.value, connectedShape(i, choices.size)) {
                                 picked = c.value
@@ -181,7 +181,7 @@ fun ChooseDialog(choose: Overlay.Choose, renderScale: Int, onDismiss: () -> Unit
                             it,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(top = 8.dp),
+                            modifier = Modifier.padding(top = HorizonSpacing.sm),
                         )
                     }
                 }
@@ -218,7 +218,7 @@ fun EditDialog(edit: Overlay.Edit, onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text(edit.title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(HorizonSpacing.sm)) {
                 OutlinedTextField(
                     value = value,
                     onValueChange = { value = if (edit.id == "name") it.take(16) else it },
@@ -227,7 +227,7 @@ fun EditDialog(edit: Overlay.Edit, onDismiss: () -> Unit) {
                     keyboardOptions = KeyboardOptions(
                         keyboardType = if (edit.id == "render_scale") KeyboardType.Number else KeyboardType.Text,
                     ),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = HorizonShapeTokens.nested,
                 )
                 AnimatedVisibility(
                     visible = error != null,
@@ -314,7 +314,7 @@ fun ImportDialogs(documents: Documents) {
             onDismissRequest = {},
             title = { Text(stringResource(R.string.settings_import_title)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(HorizonSpacing.lg)) {
                     LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                     Text(documents.text ?: stringResource(R.string.settings_import_reading))
                 }

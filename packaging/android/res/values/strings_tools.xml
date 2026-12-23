@@ -31,7 +31,7 @@
     <string name="files_cannot_open">This file type cannot be opened here</string>
     <string name="files_no_app">No app can open that file</string>
     <string name="files_read_failed">Could not read that file</string>
-    <string name="files_invalid_name">Use one name without path separators, and not . or ..</string>
+    <string name="files_invalid_name">Use a single name without slashes; . and .. are not allowed.</string>
     <string name="game_files_loading">Loading files…</string>
 
     <!-- Touch layout editor -->
@@ -70,11 +70,49 @@
     </plurals>
     <string name="shots_group">Group</string>
     <string name="shots_refresh">Refresh screenshots</string>
-    <string name="shots_try_again">Try again</string>
     <string name="shots_empty_title">No screenshots yet</string>
-    <string name="shots_empty_body">Take a screenshot while playing (F2 with a keyboard). It stays in the active instance and appears here.</string>
+    <string name="shots_empty_body">Take a screenshot while playing, with F2 on a keyboard; it stays in the active instance and appears here.</string>
+    <string name="shots_sort_newest">Newest</string>
+    <string name="shots_sort_oldest">Oldest</string>
+    <string name="shots_sort_name">Name</string>
+    <string name="shots_unavailable">The screenshot gallery is unavailable.</string>
+    <string name="shots_invalid_reply">The screenshot gallery returned an invalid reply.</string>
+    <string name="shots_preview_unavailable">Preview unavailable</string>
+    <string name="shots_close_preview">Close preview</string>
+    <string name="shots_share">Share screenshot</string>
+    <string name="shots_delete">Delete screenshot</string>
+    <string name="shots_zoom_hint">Pinch to zoom, drag to pan.</string>
+    <string name="shots_gone">This screenshot is no longer available.</string>
+    <string name="shots_delete_title">Delete screenshot?</string>
+    <string name="shots_delete_body">%1$s will be removed from this device, and this cannot be undone; a copy already shared or exported is not affected.</string>
+    <string name="shots_delete_confirm">Delete</string>
+    <string name="shots_share_failed">No app can share this screenshot.</string>
+    <string name="shots_unknown_date">Unknown date</string>
+    <string name="shots_instance_count">%1$s (%2$d)</string>
+    <string name="shots_dimensions">%1$d × %2$d</string>
 
     <!-- Launcher appearance -->
     <string name="appearance_title">Launcher appearance</string>
     <string name="appearance_theme">Theme</string>
+    <string name="appearance_changes_apply">Changes apply immediately and are saved for the launcher.</string>
+    <string name="appearance_accent">Accent color</string>
+    <string name="appearance_accent_contrast">Text and controls keep a contrast-checked color pair.</string>
+    <string name="appearance_accents_unavailable">Accent choices are unavailable; reopen the launcher to retry.</string>
+    <string name="appearance_background">Background</string>
+    <string name="appearance_background_missing">The saved image is missing or inaccessible, so Horizon uses the default background.</string>
+    <string name="appearance_background_private">A private copy is stored for the launcher, so moving the original does not break it.</string>
+    <string name="appearance_background_follows_theme">The default background follows the active theme.</string>
+    <string name="appearance_importing">Importing image…</string>
+    <string name="appearance_choose_image">Choose image</string>
+    <string name="appearance_use_default_background">Use default background</string>
+    <string name="appearance_reading_image">Reading the selected image and storing a private copy.</string>
+    <string name="appearance_reset">Reset appearance to defaults</string>
+    <string name="appearance_reset_title">Reset launcher appearance?</string>
+    <string name="appearance_reset_body">Theme, accent color and the custom background return to their defaults.</string>
+    <string name="appearance_reset_confirm">Reset</string>
+    <string name="appearance_saved_image_unavailable">Saved image unavailable</string>
+    <string name="appearance_default_name">Horizon default</string>
+    <string name="appearance_state_missing">Missing</string>
+    <string name="appearance_state_custom">Custom</string>
+    <string name="appearance_state_default">Default</string>
 </resources>

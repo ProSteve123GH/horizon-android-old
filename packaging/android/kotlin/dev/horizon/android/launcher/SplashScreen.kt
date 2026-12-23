@@ -90,19 +90,32 @@ internal fun LaunchSplash(visible: Boolean, modifier: Modifier = Modifier) {
         modifier = modifier,
     ) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.fillMaxSize().padding(HorizonSpacing.xl),
+                contentAlignment = Alignment.Center,
+            ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    HorizonMark(
-                        Modifier
-                            .size(96.dp)
-                            .graphicsLayer {
-                                scaleX = markScale
-                                scaleY = markScale
-                            },
-                    )
-                    Spacer(Modifier.height(24.dp))
+                    // The mark sits in a hero plate so the splash reads as the app's cover,
+                    // not as a spinner on an empty surface.
+                    Surface(
+                        shape = HorizonShapeTokens.hero,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.size(128.dp),
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            HorizonMark(
+                                Modifier
+                                    .size(72.dp)
+                                    .graphicsLayer {
+                                        scaleX = markScale
+                                        scaleY = markScale
+                                    },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(HorizonSpacing.xl))
                     LoadingIndicator()
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(HorizonSpacing.md))
                     Text(
                         stringResource(R.string.splash_starting),
                         style = MaterialTheme.typography.bodyMedium,
@@ -127,7 +140,7 @@ internal fun EngineDataError(message: String?, onRetry: () -> Unit) {
             Modifier.fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 28.dp, vertical = 32.dp),
+                .padding(horizontal = 28.dp, vertical = HorizonSpacing.xxl),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -139,7 +152,7 @@ internal fun EngineDataError(message: String?, onRetry: () -> Unit) {
                 textAlign = TextAlign.Center,
             )
             if (!message.isNullOrBlank()) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(HorizonSpacing.sm))
                 Text(
                     message,
                     style = MaterialTheme.typography.bodyMedium,
@@ -147,7 +160,7 @@ internal fun EngineDataError(message: String?, onRetry: () -> Unit) {
                     textAlign = TextAlign.Center,
                 )
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(HorizonSpacing.xl))
             FilledTonalButton(onClick = onRetry) { Text(stringResource(R.string.launcher_retry)) }
         }
     }

@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -88,34 +87,46 @@ private fun iconOf(kind: String) = when (kind) {
 private fun FolderButton(onOpen: () -> Unit, modifier: Modifier = Modifier) {
     // The Documents provider was removed, so the old "open_folder" bridge call
     // silently failed. Take the player to the in-app browser instead.
-    FilledTonalButton(onClick = onOpen, modifier = modifier) {
+    FilledTonalButton(
+        onClick = onOpen,
+        modifier = modifier.heightIn(min = HorizonSizes.touch),
+    ) {
         Icon(Icons.Rounded.FolderOpen, null, Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text("Folder", maxLines = 1)
+        Spacer(Modifier.width(HorizonSpacing.sm))
+        Text(stringResource(R.string.content_action_folder), maxLines = 1)
     }
 }
 
 @Composable
 private fun ImportButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
-    FilledTonalButton(onClick = onClick, modifier = modifier) {
+    FilledTonalButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = HorizonSizes.touch),
+    ) {
         Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text("Import", maxLines = 1)
+        Spacer(Modifier.width(HorizonSpacing.sm))
+        Text(stringResource(R.string.mods_import), maxLines = 1)
     }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun SourcePicker(page: Destination, state: Snapshot, modifier: Modifier, short: Boolean) {
+private fun SourcePicker(page: Destination, state: Snapshot, modifier: Modifier) {
     val selected = if (page == Destination.Mods) state.config.modSource else state.config.shaderSource
+    val options = listOf(
+        "horizon" to R.string.content_source_horizon,
+        "modrinth" to R.string.content_source_modrinth,
+    )
     SingleChoiceSegmentedButtonRow(modifier) {
-        listOf("horizon" to "Horizon", "modrinth" to "Modrinth").forEachIndexed { i, (id, label) ->
+        options.forEachIndexed { i, (id, labelRes) ->
             SegmentedButton(
                 selected = selected == id,
                 onClick = { act("source", id) },
-                shape = SegmentedButtonDefaults.itemShape(i, 2),
-                modifier = Modifier.heightIn(min = if (short) 40.dp else 48.dp),
-                label = { Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1) },
+                shape = SegmentedButtonDefaults.itemShape(i, options.size),
+                modifier = Modifier.heightIn(min = HorizonSizes.touch),
+                label = {
+                    Text(stringResource(labelRes), style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                },
             )
         }
     }
@@ -133,7 +144,7 @@ fun CatalogScreen(page: Destination, state: Snapshot, wide: Boolean, short: Bool
     }
     val kind = kindOf(page)
     val hasSources = page == Destination.Mods || page == Destination.Shaders
-    val spacing = if (short) 8.dp else 12.dp
+    val spacing = if (short) HorizonSpacing.sm else HorizonSpacing.md
     val reduced = LocalReducedMotion.current
     val stateKey = when {
         catalog.busy && catalog.results.isEmpty() -> "loading"
@@ -153,22 +164,22 @@ fun CatalogScreen(page: Destination, state: Snapshot, wide: Boolean, short: Bool
     }
     val hint = when {
         page == Destination.Mods && state.config.modSource == "modrinth" ->
-            "Modrinth Java mods are browse-only: Fabric, Forge and NeoForge cannot run here."
-        page == Destination.Mods -> "Horizon .hmod (content, or content + native) and legacy .hnmod mods. Paste an HTTPS link to import."
+            stringResource(R.string.content_hint_mods_modrinth)
+        page == Destination.Mods -> stringResource(R.string.content_hint_mods_horizon)
         page == Destination.Shaders && state.config.shaderSource == "modrinth" ->
-            "Modrinth shader ZIPs are experimental; some packs may not work."
-        page == Destination.Shaders -> "Horizon native .hshader packs."
-        else -> "Verified downloads. Enable them in Installed."
+            stringResource(R.string.content_hint_shaders_modrinth)
+        page == Destination.Shaders -> stringResource(R.string.content_hint_shaders_horizon)
+        else -> stringResource(R.string.content_hint_packs)
     }
     // One list for controls and results: on a phone held sideways the search field and buttons scroll
     // away instead of squeezing the results to nothing.
     LazyColumn(
         Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(spacing),
-        contentPadding = PaddingValues(bottom = 16.dp),
+        contentPadding = PaddingValues(bottom = HorizonSpacing.lg),
     ) {
         item(key = "controls") {
-            HorizonCard(Modifier.fillMaxWidth()) {
+            HorizonCard(Modifier.fillMaxWidth(), tonal = false) {
                 TextField(
                     value = query,
                     onValueChange = { query = it },
@@ -182,7 +193,9 @@ fun CatalogScreen(page: Destination, state: Snapshot, wide: Boolean, short: Bool
                     leadingIcon = { Icon(Icons.Rounded.Search, null) },
                     trailingIcon = {
                         if (query.isNotEmpty()) {
-                            IconButton(onClick = { query = ""; act("search", "") }) { Icon(Icons.Rounded.Clear, "Clear") }
+                            IconButton(onClick = { query = ""; act("search", "") }) {
+                                Icon(Icons.Rounded.Clear, stringResource(R.string.content_clear_search))
+                            }
                         }
                     },
                     singleLine = true,
@@ -203,25 +216,29 @@ fun CatalogScreen(page: Destination, state: Snapshot, wide: Boolean, short: Bool
                         horizontalArrangement = Arrangement.spacedBy(spacing),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.sm)) {
                             FolderButton(actions.openGameFiles, Modifier.weight(1f))
                             ImportButton(Modifier.weight(1f)) { actions.import(kind) }
                         }
-                        SourcePicker(page, state, Modifier.weight(2f), short)
+                        SourcePicker(page, state, Modifier.weight(2f))
                     }
                 } else {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (hasSources) {
+                        // The source picker leads so the search field and its scope read together.
+                        SourcePicker(page, state, Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(spacing))
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.sm)) {
                         FolderButton(actions.openGameFiles, Modifier.weight(1f))
                         ImportButton(Modifier.weight(1f)) { actions.import(kind) }
                     }
-                    if (hasSources) {
-                        Spacer(Modifier.height(spacing))
-                        // The source picker gets its own full-width row so both labels always fit.
-                        SourcePicker(page, state, Modifier.fillMaxWidth(), short)
-                    }
                 }
                 Spacer(Modifier.height(spacing))
-                Text(hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    hint,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         if (page == Destination.Mods) {
@@ -242,7 +259,7 @@ fun CatalogScreen(page: Destination, state: Snapshot, wide: Boolean, short: Bool
             ) { phase ->
                 when (phase) {
                     "loading" -> HorizonLoading(label = stringResource(R.string.content_searching))
-                    "empty" -> HorizonCard(Modifier.fillMaxWidth()) {
+                    "empty" -> HorizonCard(Modifier.fillMaxWidth(), tonal = false) {
                         if (catalog.offset > 0) {
                             // Past the end: the list is exhausted, so offer the way back instead of
                             // pretending a new search will find something.
@@ -299,29 +316,21 @@ fun CatalogScreen(page: Destination, state: Snapshot, wide: Boolean, short: Bool
                 ProjectCard(page, project, wide, if (reduced) Modifier else Modifier.animateItem())
             }
             item(key = "pager") {
-                HorizonCard(Modifier.fillMaxWidth()) {
+                HorizonCard(Modifier.fillMaxWidth(), tonal = false) {
                     Row(
                         Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         OutlinedButton(
                             onClick = { act("previous") },
                             enabled = catalog.offset > 0,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).heightIn(min = HorizonSizes.touch),
+                            contentPadding = PaddingValues(horizontal = HorizonSpacing.sm),
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.NavigateBefore, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(HorizonSpacing.xxs))
                             Text(stringResource(R.string.content_previous), maxLines = 1)
-                        }
-                        OutlinedButton(
-                            onClick = { act("next") },
-                            enabled = catalog.results.isNotEmpty(),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(stringResource(R.string.content_next), maxLines = 1)
-                            Spacer(Modifier.width(6.dp))
-                            Icon(Icons.AutoMirrored.Rounded.NavigateNext, null, Modifier.size(18.dp))
                         }
                         Text(
                             stringResource(
@@ -332,6 +341,16 @@ fun CatalogScreen(page: Destination, state: Snapshot, wide: Boolean, short: Bool
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        OutlinedButton(
+                            onClick = { act("next") },
+                            enabled = catalog.results.isNotEmpty(),
+                            modifier = Modifier.weight(1f).heightIn(min = HorizonSizes.touch),
+                            contentPadding = PaddingValues(horizontal = HorizonSpacing.sm),
+                        ) {
+                            Text(stringResource(R.string.content_next), maxLines = 1)
+                            Spacer(Modifier.width(HorizonSpacing.xxs))
+                            Icon(Icons.AutoMirrored.Rounded.NavigateNext, null, Modifier.size(18.dp))
+                        }
                     }
                 }
             }
@@ -341,29 +360,29 @@ fun CatalogScreen(page: Destination, state: Snapshot, wide: Boolean, short: Bool
 
 @Composable
 private fun ProjectCard(page: Destination, project: Project, wide: Boolean, modifier: Modifier = Modifier) {
-    HorizonCard(modifier.fillMaxWidth()) {
+    HorizonCard(modifier.fillMaxWidth(), tonal = false) {
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.md),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(if (wide) 52.dp else 44.dp),
+                shape = HorizonShapeTokens.iconTile,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.size(if (wide) HorizonSizes.iconTileWide else HorizonSizes.iconTile),
             ) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Icon(
                         page.icon,
                         null,
                         modifier = Modifier.size(24.dp),
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
                 }
             }
             Column(
                 Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(HorizonSpacing.xxs),
             ) {
                 Text(
                     project.title,
@@ -383,37 +402,51 @@ private fun ProjectCard(page: Destination, project: Project, wide: Boolean, modi
                 }
                 if (project.author.isNotBlank()) {
                     Text(
-                        "by ${project.author}",
+                        stringResource(R.string.content_by_author, project.author),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.outline,
-                    )
-                }
-            }
-            when {
-                project.state != null -> Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ) {
-                    Text(
-                        project.state,
-                        style = MaterialTheme.typography.labelMedium,
                         maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                project.note != null -> Text(
-                    project.note,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-                else -> FilledTonalButton(onClick = { act("install", project.index.toString()) }) {
-                    Icon(Icons.Rounded.Download, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(project.button, maxLines = 1)
-                }
             }
+            ProjectAction(project)
+        }
+    }
+}
+
+/** The card's trailing control: a status chip, a note, or the install action. */
+@Composable
+private fun ProjectAction(project: Project) {
+    val state = project.state
+    val note = project.note
+    when {
+        state != null -> Surface(
+            shape = HorizonShapeTokens.badge,
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        ) {
+            Text(
+                state,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = HorizonSpacing.sm, vertical = HorizonSpacing.xs),
+            )
+        }
+        note != null -> Text(
+            note,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+        else -> FilledTonalButton(
+            onClick = { act("install", project.index.toString()) },
+            modifier = Modifier.heightIn(min = HorizonSizes.touch),
+            contentPadding = PaddingValues(horizontal = HorizonSpacing.md),
+        ) {
+            Icon(Icons.Rounded.Download, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(HorizonSpacing.xs))
+            Text(project.button, maxLines = 1)
         }
     }
 }
@@ -450,14 +483,14 @@ fun InstalledScreen(state: Snapshot, actions: LauncherActions, wide: Boolean, sh
         "packs" to stringResource(R.string.shell_tab_packs),
         "shaders" to stringResource(R.string.content_section_shaders),
     )
-    val spacing = if (short) 8.dp else 12.dp
-    val iconSize = if (wide) 52.dp else 44.dp
+    val spacing = if (short) HorizonSpacing.sm else HorizonSpacing.md
+    val iconSize = if (wide) HorizonSizes.iconTileWide else HorizonSizes.iconTile
     val reduced = LocalReducedMotion.current
     // Spacing sits inside each item's content, so a collapsed section's rows fade out to zero
     // height without leaving the list's arrangement gaps behind.
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 16.dp),
+        contentPadding = PaddingValues(bottom = HorizonSpacing.lg),
     ) {
         sections.forEach { (kind, label) ->
             val items = state.local.filter { it.kind == kind }
@@ -474,8 +507,10 @@ fun InstalledScreen(state: Snapshot, actions: LauncherActions, wide: Boolean, sh
                     HorizonSectionHeader(
                         title = label,
                         action = {
-                            Badge(containerColor = MaterialTheme.colorScheme.primaryContainer) {
-                                Text(items.size.toString(), color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            if (items.isNotEmpty()) {
+                                Badge(containerColor = MaterialTheme.colorScheme.secondaryContainer) {
+                                    Text(items.size.toString(), color = MaterialTheme.colorScheme.onSecondaryContainer)
+                                }
                             }
                             ImportButton { actions.import(kind) }
                             IconButton(
@@ -498,8 +533,8 @@ fun InstalledScreen(state: Snapshot, actions: LauncherActions, wide: Boolean, sh
                         enter = fadeIn(tween(if (reduced) 100 else HorizonMotion.MicroIn)),
                         exit = fadeOut(tween(if (reduced) 0 else HorizonMotion.MicroOut)),
                     ) {
-                        HorizonCard(Modifier.fillMaxWidth().padding(bottom = spacing)) {
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        HorizonCard(Modifier.fillMaxWidth().padding(bottom = spacing), tonal = false) {
+                            Column(verticalArrangement = Arrangement.spacedBy(HorizonSpacing.md)) {
                                 Text(
                                     stringResource(R.string.content_nothing_installed),
                                     style = MaterialTheme.typography.bodyLarge,
@@ -543,15 +578,19 @@ private fun InstalledRow(
 ) {
     // The delete icon is the only label for this row's remove action: name the entry it removes.
     val removeLabel = stringResource(R.string.mods_remove) + " " + local.title
-    HorizonCard(modifier.fillMaxWidth()) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = HorizonShapeTokens.nested,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
         Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxWidth().padding(horizontal = HorizonSpacing.lg, vertical = HorizonSpacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.md),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = HorizonShapeTokens.iconTile,
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     modifier = Modifier.size(iconSize),
                 ) {
@@ -572,7 +611,7 @@ private fun InstalledRow(
             }
             Column(
                 Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(HorizonSpacing.xxs),
             ) {
                 Text(
                     local.title,
@@ -597,14 +636,14 @@ private fun InstalledRow(
                 }
                 if (!local.toggle) {
                     Text(
-                        "64-bit required",
+                        stringResource(R.string.content_requires_64bit),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
             }
             Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (local.toggle) {
@@ -631,11 +670,14 @@ private fun InstalledRow(
     }
 }
 
-private fun localModTypeLabel(item: LocalItem): String = when (item.modType) {
-    "native" -> "Native mod"
-    "wasm" -> "Content mod · WASM"
-    else -> "Content mod"
-}
+@Composable
+private fun localModTypeLabel(item: LocalItem): String = stringResource(
+    when (item.modType) {
+        "native" -> R.string.content_mod_type_native
+        "wasm" -> R.string.content_mod_type_wasm
+        else -> R.string.content_mod_type_content
+    },
+)
 
 /** The singular noun for a content kind, used in "Import a …" hints. */
 @Composable

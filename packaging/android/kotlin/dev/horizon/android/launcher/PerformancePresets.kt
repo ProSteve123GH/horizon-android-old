@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -58,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,8 +88,9 @@ internal data class PerformanceSetting(
     val step: Int,
     val options: List<PerformanceChoice>,
 ) {
+    @Composable
     fun display(value: Any?): String = when (kind) {
-        "bool" -> if (value == true) "On" else "Off"
+        "bool" -> stringResource(if (value == true) R.string.performance_on else R.string.performance_off)
         "choice" -> options.firstOrNull { it.value == value?.toString() }?.label
             ?: value?.toString().orEmpty()
         "int" -> {
@@ -226,11 +227,12 @@ private fun jsonObject(values: Map<String, Any?>): JSONObject = JSONObject().app
     values.forEach { (key, value) -> put(key, value) }
 }
 
+@Composable
 private fun formatPreviewValue(change: PerformanceChange, state: PerformanceState?): String {
     val setting = state?.settings?.firstOrNull { it.id == change.id }
     if (setting != null) return setting.display(change.target)
     return when (val value = change.target) {
-        is Boolean -> if (value) "On" else "Off"
+        is Boolean -> stringResource(if (value) R.string.performance_on else R.string.performance_off)
         else -> when (change.unit) {
             "%" -> "${value}%"
             "" -> value?.toString().orEmpty()
@@ -252,12 +254,13 @@ fun PerformanceSheet(onDismiss: () -> Unit) {
     var deleting by remember { mutableStateOf<PerformancePreset?>(null) }
     var resetting by remember { mutableStateOf(false) }
     val reduced = LocalReducedMotion.current
+    val loadErrorText = stringResource(R.string.performance_load_error)
 
     val reload: () -> Unit = {
         val reply = act("performance_state")
         val root = reply.ok as? JSONObject
         if (root == null) {
-            error = reply.error ?: "Could not load performance presets"
+            error = reply.error ?: loadErrorText
         } else {
             state = PerformanceState.parse(root)
             error = null
@@ -265,11 +268,11 @@ fun PerformanceSheet(onDismiss: () -> Unit) {
     }
     LaunchedEffect(Unit) { reload() }
 
-    fun openPreview(preset: PerformancePreset) {
+    fun openPreview(preset: PerformancePreset, fallbackError: String) {
         val reply = act("performance_preview", preset.id)
         val root = reply.ok as? JSONObject
         if (root == null) {
-            error = reply.error ?: "Could not preview ${preset.name}"
+            error = reply.error ?: fallbackError
         } else {
             error = null
             previewError = null
@@ -315,11 +318,15 @@ fun PerformanceSheet(onDismiss: () -> Unit) {
             }
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                contentPadding = PaddingValues(
+                    start = HorizonSpacing.lg,
+                    end = HorizonSpacing.lg,
+                    bottom = HorizonSpacing.xl,
+                ),
+                verticalArrangement = Arrangement.spacedBy(HorizonSpacing.xs),
             ) {
                 item(key = "header") {
-                    Column(Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 12.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(start = HorizonSpacing.sm, bottom = HorizonSpacing.md)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(
@@ -328,12 +335,12 @@ fun PerformanceSheet(onDismiss: () -> Unit) {
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
-                                    "For ${current.instance}. Tap a preset to see every change before applying it; changes take effect when the game next starts.",
+                                    stringResource(R.string.performance_intro, current.instance),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            Spacer(Modifier.width(12.dp))
+                            Spacer(Modifier.width(HorizonSpacing.md))
                             Button(
                                 onClick = {
                                     error = null
@@ -343,8 +350,8 @@ fun PerformanceSheet(onDismiss: () -> Unit) {
                                 contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
                             ) {
                                 Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("New")
+                                Spacer(Modifier.width(HorizonSpacing.sm))
+                                Text(stringResource(R.string.performance_new))
                             }
                         }
                         val shownWarning = rememberFadingText(current.warning)
@@ -357,7 +364,7 @@ fun PerformanceSheet(onDismiss: () -> Unit) {
                                 shownWarning.orEmpty(),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.padding(top = 8.dp),
+                                modifier = Modifier.padding(top = HorizonSpacing.sm),
                             )
                         }
                         val shownError = rememberFadingText(error)
@@ -370,18 +377,19 @@ fun PerformanceSheet(onDismiss: () -> Unit) {
                                 shownError.orEmpty(),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.padding(top = 8.dp),
+                                modifier = Modifier.padding(top = HorizonSpacing.sm),
                             )
                         }
                     }
                 }
                 items(current.presets, key = { it.id }) { preset ->
+                    val previewErrorText = stringResource(R.string.performance_preview_error, preset.name)
                     PresetRow(
                         preset = preset,
                         selected = current.selected == preset.id,
-                        shape = RoundedCornerShape(20.dp),
+                        shape = HorizonShapeTokens.panel,
                         modifier = if (reduced) Modifier else Modifier.animateItem(),
-                        onPreview = { openPreview(preset) },
+                        onPreview = { openPreview(preset, previewErrorText) },
                         onEdit = {
                             editorError = null
                             editor = EditorTarget(preset.id, preset.name, preset.values)
@@ -396,21 +404,23 @@ fun PerformanceSheet(onDismiss: () -> Unit) {
                 item(key = "restore") {
                     OutlinedButton(
                         onClick = { resetting = true },
-                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 48.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = HorizonSpacing.md).heightIn(min = HorizonSizes.touch),
                     ) {
                         Icon(Icons.Rounded.RestartAlt, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Restore engine defaults")
+                        Spacer(Modifier.width(HorizonSpacing.sm))
+                        Text(stringResource(R.string.performance_restore_defaults))
                     }
                 }
                 item(key = "note") {
                     Text(
-                        "Close the game before applying. Only the supported settings listed in a " +
-                            "preview are changed; other options, packs, worlds and launcher settings " +
-                            "stay as they are. These presets do not guarantee a frame rate or a cooler device.",
+                        stringResource(R.string.performance_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 8.dp, top = 8.dp, end = 8.dp),
+                        modifier = Modifier.padding(
+                            start = HorizonSpacing.sm,
+                            top = HorizonSpacing.sm,
+                            end = HorizonSpacing.sm,
+                        ),
                     )
                 }
             }
@@ -439,7 +449,11 @@ fun PerformanceSheet(onDismiss: () -> Unit) {
 
     editor?.let { target ->
         PerformanceEditorDialog(
-            title = if (target.id == null) "New performance preset" else "Edit ${target.name}",
+            title = if (target.id == null) {
+                stringResource(R.string.performance_editor_title_new)
+            } else {
+                stringResource(R.string.performance_editor_title_edit, target.name)
+            },
             initialName = target.name,
             initialValues = target.values,
             settings = state?.settings.orEmpty(),
@@ -451,9 +465,9 @@ fun PerformanceSheet(onDismiss: () -> Unit) {
 
     renaming?.let { preset ->
         NameDialog(
-            title = "Rename performance preset",
+            title = stringResource(R.string.performance_rename_title),
             initial = preset.name,
-            confirm = "Save",
+            confirm = stringResource(R.string.launcher_save),
             errorProvider = { error },
             onDismiss = { renaming = null },
         ) { name ->
@@ -467,8 +481,8 @@ fun PerformanceSheet(onDismiss: () -> Unit) {
         AlertDialog(
             onDismissRequest = { deleting = null },
             icon = { Icon(Icons.Rounded.DeleteOutline, null) },
-            title = { Text("Delete ${preset.name}?") },
-            text = { Text("This deletes only the saved preset. The engine settings it applied stay as they are.") },
+            title = { Text(stringResource(R.string.performance_delete_title, preset.name)) },
+            text = { Text(stringResource(R.string.performance_delete_body)) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -479,31 +493,30 @@ fun PerformanceSheet(onDismiss: () -> Unit) {
                         containerColor = MaterialTheme.colorScheme.error,
                         contentColor = MaterialTheme.colorScheme.onError,
                     ),
-                ) { Text("Delete") }
+                ) { Text(stringResource(R.string.performance_delete_confirm)) }
             },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+            dismissButton = {
+                TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.launcher_cancel)) }
+            },
         )
     }
 
     if (resetting) {
         AlertDialog(
             onDismissRequest = { resetting = false },
-            title = { Text("Restore engine defaults?") },
+            title = { Text(stringResource(R.string.performance_restore_title)) },
             text = {
-                Text(
-                    "This rewrites the supported performance settings to their engine defaults. " +
-                        "It also marks both game graphics preset labels as Custom so the game does " +
-                        "not claim a preset these values do not match. Other options, add-ons and " +
-                        "worlds are not touched.",
-                )
+                Text(stringResource(R.string.performance_restore_body))
             },
             confirmButton = {
                 Button(onClick = {
                     finish { act("performance_reset") }
                     resetting = false
-                }) { Text("Restore") }
+                }) { Text(stringResource(R.string.performance_restore_confirm)) }
             },
-            dismissButton = { TextButton(onClick = { resetting = false }) { Text("Cancel") } },
+            dismissButton = {
+                TextButton(onClick = { resetting = false }) { Text(stringResource(R.string.launcher_cancel)) }
+            },
         )
     }
 }
@@ -513,7 +526,7 @@ fun PerformanceSheet(onDismiss: () -> Unit) {
 private fun PresetRow(
     preset: PerformancePreset,
     selected: Boolean,
-    shape: RoundedCornerShape,
+    shape: Shape,
     modifier: Modifier = Modifier,
     onPreview: () -> Unit,
     onEdit: () -> Unit,
@@ -525,28 +538,29 @@ private fun PresetRow(
     val colors = MaterialTheme.colorScheme
     Surface(
         shape = shape,
-        color = if (selected) colors.secondaryContainer else colors.surfaceContainer,
+        color = if (selected) colors.primaryContainer else colors.surfaceContainerHigh,
+        contentColor = if (selected) colors.onPrimaryContainer else colors.onSurface,
         onClick = onPreview,
         modifier = modifier,
     ) {
         Row(
-            Modifier.padding(start = 14.dp, top = 10.dp, bottom = 10.dp),
+            Modifier.padding(start = HorizonSpacing.md, top = HorizonSpacing.sm, bottom = HorizonSpacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Surface(
-                modifier = Modifier.size(40.dp),
-                shape = RoundedCornerShape(14.dp),
-                color = if (selected) colors.primary else colors.surfaceContainerHighest,
+                modifier = Modifier.size(HorizonSizes.iconTile),
+                shape = HorizonShapeTokens.media,
+                color = if (selected) colors.primaryContainer else colors.secondaryContainer,
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     if (selected) {
-                        Icon(Icons.Rounded.Check, null, tint = colors.onPrimary)
+                        Icon(Icons.Rounded.Check, null, tint = colors.onPrimaryContainer)
                     } else {
-                        Icon(Icons.Rounded.Speed, null, tint = colors.onSurfaceVariant)
+                        Icon(Icons.Rounded.Speed, null, tint = colors.onSecondaryContainer)
                     }
                 }
             }
-            Column(Modifier.padding(start = 14.dp).weight(1f)) {
+            Column(Modifier.padding(start = HorizonSpacing.md).weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         preset.name,
@@ -575,26 +589,26 @@ private fun PresetRow(
             if (!preset.builtin) {
                 Box {
                     IconButton(onClick = { menu = true }) {
-                        Icon(Icons.Rounded.MoreVert, "More for ${preset.name}")
+                        Icon(Icons.Rounded.MoreVert, stringResource(R.string.performance_more_options, preset.name))
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(
-                            text = { Text("Edit values") },
+                            text = { Text(stringResource(R.string.performance_edit_values)) },
                             leadingIcon = { Icon(Icons.Rounded.Edit, null) },
                             onClick = { menu = false; onEdit() },
                         )
                         DropdownMenuItem(
-                            text = { Text("Rename") },
+                            text = { Text(stringResource(R.string.performance_rename)) },
                             leadingIcon = { Icon(Icons.Rounded.Edit, null) },
                             onClick = { menu = false; onRename() },
                         )
                         DropdownMenuItem(
-                            text = { Text("Duplicate") },
+                            text = { Text(stringResource(R.string.performance_duplicate)) },
                             leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },
                             onClick = { menu = false; onDuplicate() },
                         )
                         DropdownMenuItem(
-                            text = { Text("Delete") },
+                            text = { Text(stringResource(R.string.performance_delete)) },
                             leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null) },
                             onClick = { menu = false; onDelete() },
                         )
@@ -615,12 +629,12 @@ private fun PerformancePreviewDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Apply ${preview.name}?") },
+        title = { Text(stringResource(R.string.performance_apply_title, preview.name)) },
         text = {
             Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
                 if (preview.noChanges) {
                     Text(
-                        "The supported settings already match this preset. Nothing will be written.",
+                        stringResource(R.string.performance_no_changes),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 } else {
@@ -628,24 +642,26 @@ private fun PerformancePreviewDialog(
                         "${preview.changes.size} setting(s) will change",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(bottom = 8.dp),
+                        modifier = Modifier.padding(bottom = HorizonSpacing.sm),
                     )
                     preview.changes.forEach { change ->
                         val current = state?.settings?.firstOrNull { it.id == change.id }
-                        Column(Modifier.padding(vertical = 5.dp)) {
+                        Column(Modifier.padding(vertical = HorizonSpacing.xs)) {
                             Text(
                                 change.label,
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.Medium,
                             )
+                            val from = if (current != null) current.display(change.current) else change.current
+                            val to = formatPreviewValue(change, state)
                             Text(
-                                "${current?.display(change.current) ?: change.current} → ${formatPreviewValue(change, state)}",
+                                "$from → $to",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             if (change.restart) {
                                 Text(
-                                    "Needs a game restart",
+                                    stringResource(R.string.performance_restart_needed),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
@@ -655,10 +671,10 @@ private fun PerformancePreviewDialog(
                 }
                 if (preview.restart) {
                     Text(
-                        "Restart the game after applying to use the new worker-thread count.",
+                        stringResource(R.string.performance_restart_body),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = 10.dp),
+                        modifier = Modifier.padding(top = HorizonSpacing.sm),
                     )
                 }
                 error?.let {
@@ -666,13 +682,15 @@ private fun PerformancePreviewDialog(
                         it,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(top = 10.dp),
+                        modifier = Modifier.padding(top = HorizonSpacing.sm),
                     )
                 }
             }
         },
         confirmButton = {
-            Button(onClick = onApply, enabled = !preview.noChanges) { Text("Apply") }
+            Button(onClick = onApply, enabled = !preview.noChanges) {
+                Text(stringResource(R.string.performance_apply))
+            }
         },
         dismissButton = { DiscardButton(onDismiss) },
     )
@@ -705,9 +723,12 @@ private fun PerformanceEditorDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { if (it.length <= 32) name = it },
-                    label = { Text("Preset name") },
+                    label = { Text(stringResource(R.string.performance_preset_name)) },
                     singleLine = true,
-                    supportingText = { Text("${name.length}/32") },
+                    supportingText = {
+                        Text(stringResource(R.string.performance_preset_name_count, name.length))
+                    },
+                    shape = HorizonShapeTokens.nested,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 error?.let {
@@ -715,14 +736,14 @@ private fun PerformanceEditorDialog(
                         it,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(top = 8.dp),
+                        modifier = Modifier.padding(top = HorizonSpacing.sm),
                     )
                 }
                 Text(
-                    "Tap a setting to change it. Only these supported settings are saved.",
+                    stringResource(R.string.performance_editor_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 10.dp),
+                    modifier = Modifier.padding(vertical = HorizonSpacing.sm),
                 )
                 LazyColumn(Modifier.weight(1f, fill = false)) {
                     items(settings, key = { it.id }) { setting ->
@@ -788,7 +809,7 @@ private fun PerformanceValueDialog(
                 onDismissRequest = onDismiss,
                 title = { Text(setting.label) },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(HorizonSpacing.md)) {
                         Text(
                             setting.help,
                             style = MaterialTheme.typography.bodyMedium,
@@ -832,10 +853,15 @@ private fun PerformanceValueDialog(
                 onDismissRequest = onDismiss,
                 title = { Text(setting.label) },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(HorizonSpacing.md)) {
                         Text(setting.help, style = MaterialTheme.typography.bodyMedium)
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (checked) "On" else "Off", modifier = Modifier.weight(1f))
+                            Text(
+                                stringResource(
+                                    if (checked) R.string.performance_on else R.string.performance_off,
+                                ),
+                                modifier = Modifier.weight(1f),
+                            )
                             HorizonSwitch(checked = checked, onCheckedChange = { checked = it })
                         }
                     }
@@ -852,13 +878,13 @@ private fun PerformanceValueDialog(
                 text = {
                     Column(
                         Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(HorizonSpacing.xs),
                     ) {
                         Text(
                             setting.help,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 8.dp),
+                            modifier = Modifier.padding(bottom = HorizonSpacing.sm),
                         )
                         setting.options.forEachIndexed { index, option ->
                             ChoiceTile(

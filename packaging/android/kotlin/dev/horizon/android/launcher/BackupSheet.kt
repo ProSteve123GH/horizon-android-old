@@ -6,17 +6,19 @@ import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,7 +33,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
 import dev.horizon.android.R
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
@@ -168,7 +169,7 @@ fun BackupSheet(onDismiss: () -> Unit) {
         subtitle = stringResource(R.string.backup_subtitle),
         onDismiss = onDismiss,
     ) {
-        items(labels, key = { it.first }) { (id, label) ->
+        itemsIndexed(labels, key = { _, item -> item.first }) { index, (id, label) ->
             val checked = id in selected
             // L16: the row owns the toggle with checkbox semantics; the box only draws the state.
             Box(
@@ -186,6 +187,7 @@ fun BackupSheet(onDismiss: () -> Unit) {
                 HorizonListRow(
                     leading = { Checkbox(checked = checked, onCheckedChange = null) },
                     title = label,
+                    shape = connectedShape(index, labels.size, outer = 20),
                 )
             }
         }
@@ -213,28 +215,37 @@ fun BackupSheet(onDismiss: () -> Unit) {
                     }
                 },
                 enabled = !busy && selected.isNotEmpty(),
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = HorizonSpacing.sm).heightIn(min = HorizonSizes.touch),
             ) {
                 Text(stringResource(R.string.backup_create))
             }
         }
         item(key = "restore-controls") {
-            Column {
-                HorizonSwitchRow(
-                    title = stringResource(R.string.backup_overwrite),
-                    checked = replace,
-                    onCheckedChange = { replace = it },
-                )
-                OutlinedButton(
-                    onClick = { restoreFile.launch(arrayOf("*/*")) },
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                ) {
-                    Text(stringResource(R.string.backup_restore_file))
+            Surface(
+                shape = HorizonShapeTokens.nested,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(vertical = HorizonSpacing.xs)) {
+                    HorizonSwitchRow(
+                        title = stringResource(R.string.backup_overwrite),
+                        checked = replace,
+                        onCheckedChange = { replace = it },
+                    )
+                    OutlinedButton(
+                        onClick = { restoreFile.launch(arrayOf("*/*")) },
+                        enabled = !busy,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = HorizonSpacing.lg)
+                            .heightIn(min = HorizonSizes.touch),
+                    ) {
+                        Text(stringResource(R.string.backup_restore_file))
+                    }
                 }
             }
         }
-        items(archives, key = { it }) { name ->
+        itemsIndexed(archives, key = { _, name -> name }) { index, name ->
             Box(if (reduced) Modifier else Modifier.animateItem()) {
                 HorizonListRow(
                     title = name,
@@ -243,18 +254,26 @@ fun BackupSheet(onDismiss: () -> Unit) {
                             Text(stringResource(R.string.backup_restore))
                         }
                     },
+                    shape = connectedShape(index, archives.size, outer = 20),
                 )
             }
         }
         item(key = "notices") {
-            Column(Modifier.padding(top = 8.dp)) {
+            Column(
+                Modifier.padding(top = HorizonSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(HorizonSpacing.xs),
+            ) {
                 val shownStatus = rememberFadingText(status)
                 AnimatedVisibility(
                     visible = status != null,
                     enter = noticeEnter(reduced),
                     exit = noticeExit(reduced),
                 ) {
-                    Text(shownStatus.orEmpty(), color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        shownStatus.orEmpty(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                 }
                 val shownError = rememberFadingText(error)
                 AnimatedVisibility(
@@ -262,7 +281,7 @@ fun BackupSheet(onDismiss: () -> Unit) {
                     enter = noticeEnter(reduced),
                     exit = noticeExit(reduced),
                 ) {
-                    Text(shownError.orEmpty(), color = MaterialTheme.colorScheme.error)
+                    HorizonErrorBanner(message = shownError.orEmpty())
                 }
             }
         }

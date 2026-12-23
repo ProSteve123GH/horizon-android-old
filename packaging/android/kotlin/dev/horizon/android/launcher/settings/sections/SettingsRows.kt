@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Archive
@@ -65,6 +64,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.horizon.android.R
 import dev.horizon.android.launcher.HorizonMotion
+import dev.horizon.android.launcher.HorizonShapeTokens
+import dev.horizon.android.launcher.HorizonSizes
+import dev.horizon.android.launcher.HorizonSpacing
 import dev.horizon.android.launcher.HorizonSwitchRow
 import dev.horizon.android.launcher.LauncherActions
 import dev.horizon.android.launcher.LocalReducedMotion
@@ -119,16 +121,16 @@ fun SettingsRowList(
 ) {
     val serverHint = stringResource(R.string.edit_hint_server)
     val nameHint = stringResource(R.string.edit_hint_name)
-    Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp)) {
+    Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(HorizonSpacing.xxs)) {
         leadingContent()
         rows.forEachIndexed { i, row ->
-            val shape = connectedShape(i, rows.size, outer = 24)
+            val shape = connectedShape(i, rows.size, outer = 20)
             if (row.kind == "switch") {
                 // The whole row toggles and the switch only reports the state, so TalkBack reads
                 // one labelled control instead of a bare switch next to a text.
                 Surface(
                     shape = shape,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     HorizonSwitchRow(
@@ -141,17 +143,17 @@ fun SettingsRowList(
             } else {
                 Surface(
                     shape = shape,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     onClick = { onRowClick(row, state, actions, onStorage, onGameFiles, serverHint, nameHint) },
                 ) {
                     ListItem(
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier.heightIn(min = if (extraWide) 72.dp else 56.dp),
+                        modifier = Modifier.heightIn(min = if (extraWide) HorizonSizes.rowWide else HorizonSizes.row),
                         leadingContent = {
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
+                                shape = HorizonShapeTokens.iconTile,
                                 color = MaterialTheme.colorScheme.secondaryContainer,
-                                modifier = Modifier.size(if (extraWide) 48.dp else 40.dp),
+                                modifier = Modifier.size(if (extraWide) HorizonSizes.iconTileWide else HorizonSizes.iconTile),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
@@ -173,8 +175,15 @@ fun SettingsRowList(
                         },
                         supportingContent = { Text(row.value, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                         trailingContent = {
-                            if (row.kind == "choice") Icon(Icons.Rounded.UnfoldMore, null)
-                            else Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null)
+                            if (row.kind == "choice") {
+                                Icon(Icons.Rounded.UnfoldMore, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         },
                     )
                 }
@@ -232,20 +241,31 @@ fun StorageAccessRow(extraWide: Boolean) {
     }
     val reducedMotion = LocalReducedMotion.current
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        modifier = Modifier.fillMaxWidth().heightIn(min = if (extraWide) 72.dp else 56.dp),
+        shape = HorizonShapeTokens.nested,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth().heightIn(min = if (extraWide) HorizonSizes.rowWide else HorizonSizes.row),
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().padding(
+                horizontal = HorizonSpacing.md,
+                vertical = HorizonSpacing.sm,
+            ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                if (granted) Icons.Rounded.FolderOpen else Icons.Rounded.Folder,
-                null,
-                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-            )
-            Spacer(Modifier.width(12.dp))
+            Surface(
+                shape = HorizonShapeTokens.iconTile,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.size(if (extraWide) HorizonSizes.iconTileWide else HorizonSizes.iconTile),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        if (granted) Icons.Rounded.FolderOpen else Icons.Rounded.Folder,
+                        null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+            }
+            Spacer(Modifier.width(HorizonSpacing.md))
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.storage_all_files_access), fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                 AnimatedContent(
@@ -261,7 +281,7 @@ fun StorageAccessRow(extraWide: Boolean) {
                             if (hasAccess) R.string.settings_storage_granted else R.string.settings_storage_revoked,
                         ),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -282,22 +302,37 @@ fun ShortcutRow(
     onClick: () -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = HorizonShapeTokens.nested,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().heightIn(min = if (extraWide) 72.dp else 56.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = if (extraWide) HorizonSizes.rowWide else HorizonSizes.row),
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().padding(
+                horizontal = HorizonSpacing.md,
+                vertical = HorizonSpacing.sm,
+            ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(12.dp))
+            Surface(
+                shape = HorizonShapeTokens.iconTile,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.size(if (extraWide) HorizonSizes.iconTileWide else HorizonSizes.iconTile),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(icon, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                }
+            }
+            Spacer(Modifier.width(HorizonSpacing.md))
             Column(Modifier.weight(1f)) {
                 Text(label, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                 Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null)
+            Icon(
+                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
