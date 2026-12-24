@@ -4033,7 +4033,7 @@ impl OptionsUi {
                         }
                         Act::ResetKey(name) => {
                             if name.starts_with("key.keypad.") {
-                                s.keypad.bindings.remove(name);
+                                s.keypad.bindings.remove(*name);
                             } else {
                                 s.bind_key(name, KeyBinds::default_of(name));
                             }
@@ -4092,11 +4092,11 @@ impl OptionsUi {
                         }
                         Act::ModSettings(i) => {
                             events.push(Event::ButtonClick);
-                            if s.mods.installed.get(i).is_some_and(|m| m.native.is_some()) {
-                                self.push(Page::NativeMod(i));
-                                events.push(Event::NativeSettings(i));
+                            if s.mods.installed.get(*i).is_some_and(|m| m.native.is_some()) {
+                                self.push(Page::NativeMod(*i));
+                                events.push(Event::NativeSettings(*i));
                             } else {
-                                events.push(Event::ModSettings(i));
+                                events.push(Event::ModSettings(*i));
                             }
                         }
                         #[cfg(target_os = "android")]

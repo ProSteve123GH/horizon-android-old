@@ -450,7 +450,6 @@ struct MeshPool {
     bytes: usize,
 }
 impl MeshPool {
-    #[cfg(test)]
     const BYTES: usize = 16 << 20;
     const COUNT: usize = 128;
     fn take(&mut self) -> SectionMesh {

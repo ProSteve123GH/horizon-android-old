@@ -1093,7 +1093,7 @@ impl Post {
             }
             return Some(taa.history[(frame_index % 2) as usize].clone());
         };
-        self.draw_onto(encoder, &sharpened, shown, &self.sharpen, timing);
+        self.draw_onto(encoder, &sharpened, shown, &self.sharpen, timing, None);
         Some(sharpened)
     }
 

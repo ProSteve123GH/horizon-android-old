@@ -212,25 +212,6 @@ impl TouchControls {
         })
     }
 
-    /// Whether `point` is on the touch controls' UI, or on a custom button.
-    pub fn control_at_point(&self, point: [f32; 2]) -> bool {
-        self.custom_at(point).is_some() || self.control_at(point).is_some()
-    }
-
-    /// Inventory overlays retain custom key holds, but never apply world gestures.
-    pub fn clear_world_gesture(&mut self) {
-        self.fingers
-            .retain(|_, (role, _)| matches!(role, Role::Ignore));
-        self.sprint_latched = false;
-        self.pending = PadState::default();
-        self.aim = None;
-        self.tap_aim = None;
-        self.pending_tap = None;
-        self.last_marker = None;
-        self.holding = false;
-        self.holding_use = false;
-    }
-
     pub fn moving(&self) -> bool {
         self.fingers
             .values()

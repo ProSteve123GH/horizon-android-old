@@ -14,6 +14,12 @@ pub struct Corners {
     pub(crate) used: [f32; 4],
 }
 impl Corners {
+    /// Reserves at least `height` in `corner`, e.g. for another overlay drawn there.
+    pub fn reserve(&mut self, corner: Corner, height: f32) {
+        if let Some(i) = Corner::ALL.iter().position(|c| *c == corner) {
+            self.used[i] = self.used[i].max(height);
+        }
+    }
     /// `top_right` reserves the status effect icons' rows.
     pub fn new(width: f32, height: f32, top_right: f32) -> Self {
         Self {

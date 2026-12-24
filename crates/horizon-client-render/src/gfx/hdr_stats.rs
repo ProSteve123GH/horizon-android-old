@@ -40,7 +40,7 @@ impl EmissionStats {
         let view = texture.create_view(&Default::default());
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Horizon HDR emission thresholds"),
-            source: wgpu::ShaderSource::Wgsl(source(gl)),
+            source: wgpu::ShaderSource::Wgsl(source(gl).into()),
         });
         let mut entries: Vec<_> = (0..super::SPRITE_ARRAYS)
             .map(|binding| wgpu::BindGroupLayoutEntry {

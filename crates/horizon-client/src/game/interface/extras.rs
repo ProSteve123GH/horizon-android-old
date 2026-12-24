@@ -241,6 +241,7 @@ impl Game<'_> {
             extras_hud::draw_minimap(batch, atlas, &mut corners, &look);
         }
         self.draw_pvp_hud(batch, &mut corners);
+        crate::game::voicechat::hud(self, batch, &mut corners);
         self.native_render_gui_post(batch, &mut corners);
     }
     /// The height the status effect icons take at the top right
