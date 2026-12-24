@@ -484,38 +484,33 @@ suspend fun importLauncherBackground(context: Context, uri: Uri): Result<Unit> =
     withContext(Dispatchers.IO) {
         val partial = File(context.filesDir, "launcher-background.partial")
         val jpg = File(context.filesDir, "launcher-background.jpg")
+        val tmp = File(context.filesDir, "launcher-background.tmp")
         runCatching {
             val resolver = context.contentResolver
-            // Open the picked URI once and copy to the partial file (max 64 MiB).
+            // One open of the picked URI: copy it (max 64 MiB), then decode from the file.
             val input = resolver.openInputStream(uri) ?: error("The selected image could not be opened")
             try {
-                // Copy with a 64 MiB limit so we don't OOM on large images.
-                val out = partial.outputStream()
-                val buf = ByteArray(1 << 16)
-                var total = 0L
-                while (true) {
-                    val n = input.read(buf)
-                    if (n <= 0) break
-                    out.write(buf, 0, n)
-                    total += n
-                    if (total > 1L << 26) { // 64 MiB
-                        error("The selected image is too large")
+                partial.outputStream().buffered().use { out ->
+                    val buf = ByteArray(1 shl 16)
+                    var total = 0L
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        out.write(buf, 0, n)
+                        total += n
+                        if (total > (1L shl 26)) error("The selected image is too large")
                     }
                 }
-                out.close()
             } finally {
-                try { input.close() } catch (_: Exception) /* ignore */
+                runCatching { input.close() }
             }
             if (partial.length() <= 0) error("The selected file is empty")
 
-            // Decode bounds from the partial file (single open, no URI re-use).
             val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(partial.path, boundsOpts)
             if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) {
                 error("The selected file is not a supported image")
             }
-
-            // Compute inSampleSize so the decoded bitmap fits within 1600x1600.
             var sample = 1
             while (boundsOpts.outWidth / sample > 1600 || boundsOpts.outHeight / sample > 1600) {
                 sample *= 2
@@ -526,35 +521,22 @@ suspend fun importLauncherBackground(context: Context, uri: Uri): Result<Unit> =
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
             val bitmap = BitmapFactory.decodeFile(partial.path, decodeOpts)
-            if (bitmap == null) error("The selected image could not be decoded")
-
-            // Compress as JPEG quality 90 into the final file atomically.
+                ?: error("The selected image could not be decoded")
             try {
-                val tmp = File(context.filesDir, "launcher-background.tmp")
                 tmp.outputStream().buffered().use { out ->
                     if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)) {
                         error("The selected image could not be saved")
                     }
                 }
-                Files.move(
-                    tmp.toPath(),
-                    jpg.toPath(),
-                    StandardCopyOption.REPLACE_EXISTING,
-                )
+                Files.move(tmp.toPath(), jpg.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            } finally {
                 bitmap.recycle()
-                // Clean up partial on success (it's no longer needed).
-                partial.delete()
-                Unit
-            } catch (e: Exception) {
-                // Ensure temp files are deleted on any failure.
-                try { tmp.delete() } catch (_: Exception) /* ignore */
-                try { partial.delete() } catch (_: Exception) /* ignore */
-                throw e
-            }.onFailure { e ->
-                // Log the actual failure reason so it's visible in Logcat for debugging.
-                Log.e("Horizon", "background import failed", e)
-                // Delete partial temp file if it still exists.
-                partial.delete()
             }
+            partial.delete()
+            Unit
+        }.onFailure { e ->
+            Log.e("Horizon", "background import failed", e)
+            tmp.delete()
+            partial.delete()
         }
     }
