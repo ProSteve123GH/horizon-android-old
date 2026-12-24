@@ -818,7 +818,7 @@ fn wordmark(atlas: &HudAtlas, batch: &mut HudBatch) {
     let icon_gap = pill_size * 0.45;
     let side = pill_size * 1.2;
 
-    let pill_w = side + icon_r * 2 + icon_gap + tw + side;
+    let pill_w = side + icon_r * 2.0 + icon_gap + tw + side;
     let pill_h = pill_size * 2.2;
     let pill_x = (ui.w - pill_w) / 2.0;
     let pill_y = top + block_h + pill_size * 2.0;
