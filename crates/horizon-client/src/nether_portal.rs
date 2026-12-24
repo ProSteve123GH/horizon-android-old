@@ -45,15 +45,31 @@ pub fn portal_cooldown(entities: &std::collections::HashMap<u32, PortalState>, i
     entities.get(&id).map_or(0, |state| state.cooldown)
 }
 
+/// `ConversionType.convertCommon`'s cooldown share
+/// (`to.setPortalCooldown(from.getPortalCooldown())`) for the id-keyed
+/// portal state: `to` carries `from`'s cooldown (no portal process crosses;
+/// a fresh entity has none), and `from` keeps its entry for the caller to
+/// drop. A cooldown of 0 leaves `to` as it was (0 for a fresh entity).
+pub fn copy_portal_cooldown(
+    entities: &mut std::collections::HashMap<u32, PortalState>,
+    from: u32,
+    to: u32,
+) {
+    let cooldown = portal_cooldown(entities, from);
+    if cooldown > 0 {
+        entities.entry(to).or_default().cooldown = cooldown;
+    }
+}
+
 /// `Entity.saveWithoutId` writes the live `PortalCooldown`: the countdown
 /// `Entity.processPortalCooldown` ticks down, not the value the entity was
 /// loaded with. The write goes over the loaded one, as every other live field
 /// does.
-pub fn put_portal_cooldown(tag: &mut horizon_world::nbt::Tag, cooldown: i32) {
-    if let horizon_world::nbt::Tag::Compound(fields) = tag {
+pub fn put_portal_cooldown(tag: &mut horizon_core::nbt::Tag, cooldown: i32) {
+    if let horizon_core::nbt::Tag::Compound(fields) = tag {
         fields.insert(
             "PortalCooldown".into(),
-            horizon_world::nbt::Tag::Int(cooldown),
+            horizon_core::nbt::Tag::Int(cooldown),
         );
     }
 }
@@ -152,34 +168,32 @@ mod tests {
     #[test]
     fn the_saved_portal_cooldown_is_the_live_one_not_the_loaded_one() {
         // An entity loaded with a cooldown of 17 ticks, its countdown now at 3.
-        let mut tag = horizon_world::nbt::Tag::compound([(
-            "PortalCooldown",
-            horizon_world::nbt::Tag::Int(17),
-        )]);
+        let mut tag =
+            horizon_core::nbt::Tag::compound([("PortalCooldown", horizon_core::nbt::Tag::Int(17))]);
         put_portal_cooldown(&mut tag, 3);
         assert_eq!(
             tag.get("PortalCooldown"),
-            Some(&horizon_world::nbt::Tag::Int(3))
+            Some(&horizon_core::nbt::Tag::Int(3))
         );
     }
 
     #[test]
     fn a_saved_portal_cooldown_is_written_even_when_the_entity_had_none() {
-        let mut tag = horizon_world::nbt::Tag::compound([(
+        let mut tag = horizon_core::nbt::Tag::compound([(
             "id",
-            horizon_world::nbt::Tag::String("minecraft:pig".into()),
+            horizon_core::nbt::Tag::String("minecraft:pig".into()),
         )]);
         put_portal_cooldown(&mut tag, 0);
         assert_eq!(
             tag.get("PortalCooldown"),
-            Some(&horizon_world::nbt::Tag::Int(0))
+            Some(&horizon_core::nbt::Tag::Int(0))
         );
     }
 
     #[test]
     fn a_saved_portal_cooldown_leaves_a_tag_that_is_not_a_compound_alone() {
-        let mut tag = horizon_world::nbt::Tag::Int(3);
+        let mut tag = horizon_core::nbt::Tag::Int(3);
         put_portal_cooldown(&mut tag, 5);
-        assert_eq!(tag, horizon_world::nbt::Tag::Int(3));
+        assert_eq!(tag, horizon_core::nbt::Tag::Int(3));
     }
 }

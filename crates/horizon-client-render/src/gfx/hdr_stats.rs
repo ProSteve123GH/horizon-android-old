@@ -1,10 +1,16 @@
 //! HDR emission thresholds (`hdr_stats.wgsl`): for every block sprite, the brightness its
 //! pixels must reach to shine in HDR output, measured on the GPU from the sprite's own
 //! darkest and brightest opaque pixel when HDR output turns on. Until then (and with HDR
-//! off) the texture holds zeros: every pixel of a light source may shine, and hdr.wgsl's
+//! off) the texture holds zeros: every pixel of a light source may shine, and the look's
 //! tier windows alone decide, as before.
 
 use super::hdr::Masks;
+
+/// hdr_stats.wgsl after the look whose brightness it measures (hdr_look.wgsl).
+pub(super) fn shader() -> String {
+    include_str!("../../../horizon-shader-api/packs/horizon_hdr/hdr_look.wgsl").to_owned()
+        + include_str!("../hdr_stats.wgsl")
+}
 
 pub struct EmissionStats {
     /// One texel per sprite: x the layer in its array, y the array.
@@ -29,6 +35,7 @@ impl EmissionStats {
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = texture.create_view(&Default::default());
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -159,10 +166,10 @@ impl EmissionStats {
 
 /// Older GLES drivers reject unsigned switch labels emitted by Naga.
 /// Conditional texture selection preserves all samples and HDR thresholds.
-fn source(gl: bool) -> std::borrow::Cow<'static, str> {
-    let original = include_str!("../hdr_stats.wgsl");
+fn source(gl: bool) -> String {
+    let original = shader();
     if !gl {
-        return std::borrow::Cow::Borrowed(original);
+        return original;
     }
     let start = original
         .find("    switch array {")
@@ -184,7 +191,7 @@ fn source(gl: bool) -> std::borrow::Cow<'static, str> {
         ));
     }
     lowered.push_str("    return textureLoad(sprites_7, at, layer, 0);");
-    let mut result = original.to_owned();
+    let mut result = original;
     result.replace_range(start..end, &lowered);
-    std::borrow::Cow::Owned(result)
+    result
 }

@@ -137,7 +137,7 @@ if most of the work moves to parallel phases.
 
 ### 3.1 One server, in this repo
 
-Single player runs on the server thread (`game/integrated.rs`, since #1514), so the integrated server, LAN
+Single player runs on the server thread (`game/world/integrated.rs`, since arismoko/horizon#1514), so the integrated server, LAN
 hosts and `--dedicated` share every line of server code: the tick, the levels, the hub, the entity tracker,
 saving. A separate server repo would fork that code or pin it across repos, and either way two copies would
 drift. Gameplay is about 420 000 lines (`game/` 133 k, `mobs/` 62 k, `lan/` 15 k, the flat lib 90 k, and
@@ -145,12 +145,12 @@ drift. Gameplay is about 420 000 lines (`game/` 133 k, `mobs/` 62 k, `lan/` 15 k
 
 | Part | Where | Shared by |
 |---|---|---|
-| Parallel tick (section 4) | `game/levels.rs`, `game/integrated.rs`, `game/dedicated.rs`, and the scheduler as a new module beside them | integrated server, LAN, dedicated |
+| Parallel tick (section 4) | `game/world/levels.rs`, `game/world/integrated.rs`, `game/interface/dedicated/mod.rs`, and the scheduler as a new module beside them | integrated server, LAN, dedicated |
 | Network front (5) | the hub, `lan/` (`conn.rs`, `hub.rs`, `chunks.rs`, `tracking.rs`); framing in `horizon-protocol` | LAN, Play with Friends, dedicated, the integrated server's memory connection where it applies |
-| Saving and light off the tick thread (5.5) | `game/saving.rs`, `save.rs`, `horizon-world` | everyone |
+| Saving and light off the tick thread (5.5) | `game/world/saving.rs`, `save.rs`, `horizon-world` | everyone |
 | Fast path (8) | `horizon-protocol` (the `horizon:hello` payloads), `lan/conn.rs` (server), `net.rs` and `game/remote*.rs` (client) | every Horizon client against every Horizon server |
 | Operations (9.2) | `crates/horizon-server` (supervisor, panel, control API, MCP), `crates/horizon-server-files` | dedicated |
-| Plugin API (W9) | `crates/horizon-mods` and the server hooks from #3706 and #3878 | integrated server, LAN, dedicated |
+| Plugin API (W9) | `crates/horizon-mod-package` and the server hooks from arismoko/horizon#3706 and arismoko/horizon#3878 | integrated server, LAN, dedicated |
 | Bench (W0) | `tools/server_bench.py`, `crates/horizon-bots`, `benchmarks/` | — |
 
 What changes for single player: it gets the exact parallel phases (4.1, 4.2 `tick = "vanilla"`), the cheaper
@@ -182,7 +182,7 @@ connections). Inside a level it ticks in a fixed order:
 6. entities, in list order;
 7. block entities, in list order.
 
-Horizon follows the same order (`game/levels.rs` `tick_server`, which swaps each level into the one `Game`).
+Horizon follows the same order (`game/world/levels.rs` `tick_server`, which swaps each level into the one `Game`).
 
 ### 4.1 Levels in parallel (exact)
 
@@ -292,7 +292,7 @@ per server start and sent as prepared frames. The first chunks around the spawn 
 ### 5.4 Entity tracking as deltas
 
 - Today the tracker rebuilds each tracked entity's state per tick (`lan/entity.rs` `Entities::tick`,
-  `game/lan.rs` `mob_meta` ~3 % of the tick thread).
+  `game/network/lan/mod.rs` `mob_meta` ~3 % of the tick thread).
 - Instead, the engine writes a change log as it changes an entity (position, rotation, metadata index, equipment,
   passengers). The tracker turns each changed entity into packets once, and sends them to every player who
   sees it.
@@ -366,6 +366,11 @@ Each step below is one or more PRs. Each one is measured with the bench on three
    shrink back after the last one leaves. Their stacks are sized to what they use.
 6. **Give memory back.** After the last player leaves, unloaded chunks and caches are freed, and the allocator
    returns pages to the OS. The bench checks that RSS drops back under the target 60 s after the last leave.
+   - Done: 5 s and 30 s after the last player leaves, the chunk send caches are dropped and every pool thread
+     (terrain workers, chunk encoders, network threads, save compressors) hands its heap's free pages back. After
+     ten bots explored for two minutes, an empty server holds 506 MB instead of 659 MB; a fresh one holds 356-369 MB.
+   - Left: the structure starts the generator keeps (they also hold starts read from saved chunks, about 25 MB)
+     and pages the allocator can't return while a few small allocations still use them (about 75 MB).
 7. **Start < 0.1 s.** With steps 1 to 4, nothing heavy runs before the listener opens: read `server.properties`
    and the lists, map `server.pack`, read `level.dat`, bind. A startup span log times each step, and the bench
    fails a PR that makes any of them slower.
@@ -393,6 +398,21 @@ in configuration:
 | `far-terrain` | the server sends LOD tiles beyond view distance from the saved world, at low priority under the send budget. The client's `lod.rs` draws them today from its own generator | the client generating far terrain itself. Players see the server's real world, builds included |
 | `entity-batch` | one packet per tick with every tracked entity's change, quantized as vanilla's deltas are | per-packet overhead: dozens of small moves per tick per player |
 | `server-stats` | TPS, MSPT and the player's own ping, for the client's debug overlay | none (a feature) |
+| `horizon:chunk_cache` | the client keeps the chunks it was sent; one it still holds comes as a short reference | about 3.6 KB a chunk on every rejoin, portal and walk home |
+
+**Chunk cache** (#26733, `lan/chunk_ref.rs`, `chunk_ref_net.rs`). In configuration the server names its
+world to each player by an id made of a random secret kept in the world folder (`horizon_chunk_cache.id`)
+and their UUID, which says nothing about the seed and which another server cannot work out, and the client answers with the low 32 bits of up to 4 000 hashes of chunks it holds of it. A hash is over a chunk
+packet without its block entity list, which each reference carries again. The server keeps it in memory
+while the column's sections and neighbour mask are the same, or, after the column was unloaded and read
+back, while a fingerprint of its blocks, biomes and light is, so it is computed once per version and
+shared. It is not saved with the chunk: after a restart the server encodes a chunk once to learn its hash, and
+still neither compresses nor sends it. A client that lost an entry asks for the chunk again, once for each reference,
+as does one whose entry does not have the digest the reference gives. Each configuration closes the client's
+store until the server asks again, so that the next server behind a proxy cannot write to it. The cache is
+`chunk-cache/<version>/<server>/<world>/<dimension>/` in the game folder, at most 256 MiB and 32 768 files, least recently
+used first out; chunks that come faster than the disk takes them are not kept. No references for a player under terrain (anti-xray) rules, with a mod that rewrites or
+rules on chunk packets, on an older release, or for the integrated host; nor for the far ring.
 
 Each capability has its own harness. A Horizon client with the capability, and one without, must end up with
 identical client state (`horizon-ctl state` digests). The client half lands in horizon behind the same

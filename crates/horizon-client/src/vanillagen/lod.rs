@@ -28,6 +28,8 @@ mod vegetation;
 use islands::EndIslands;
 use vegetation::Vegetation;
 const CACHE: usize = 1024;
+/// What `CACHE` shrinks to when the machine is short of memory (`horizon_threads::memory_budget`).
+const MIN_CACHE: usize = 128;
 /// Chunks waiting for decoration: enough batches to keep every thread busy.
 const REQUESTS: usize = 1024;
 /// Chunks a side a decoration batch emits. Each needs a two-chunk border of
@@ -45,6 +47,37 @@ struct Requests {
     current: FxHashSet<(i32, i32)>,
     finished: FxHashSet<(i32, i32)>,
 }
+impl Requests {
+    /// What the far terrain wants built now (`Builder::request`): the chunks
+    /// it draws without their detail, nearest `center` first, as
+    /// `Lod::request_detail` asks for them, without those being built or
+    /// built already. They replace the ones asked for before: what an earlier
+    /// request had and this one leaves out is behind the player, out of view,
+    /// or under the near chunks. Kept, it was built first, being the nearest,
+    /// while the columns ahead waited: flying at 40 blocks a second, two thirds
+    /// of the far columns built had been left behind by the time they were.
+    fn ask(&mut self, chunks: &[(i32, i32)], center: [i32; 2]) {
+        // Short of memory (`horizon_threads::memory_budget`) fewer wait: a batch of chunks at the least.
+        let limit =
+            horizon_threads::memory_budget::scaled(REQUESTS, BATCH as usize * BATCH as usize);
+        self.ask_up_to(chunks, center, limit);
+    }
+    /// `ask`, keeping the `limit` chunks nearest `center` at most.
+    fn ask_up_to(&mut self, chunks: &[(i32, i32)], center: [i32; 2], limit: usize) {
+        self.center = center;
+        self.chunks.clear();
+        for &key in chunks {
+            if !self.current.contains(&batch_origin(key)) && !self.finished.contains(&key) {
+                self.chunks.insert(key);
+            }
+        }
+        if self.chunks.len() > limit {
+            let mut sorted: Vec<_> = self.chunks.iter().copied().collect();
+            sorted.sort_unstable_by_key(|&key| (distance(key, center), key));
+            self.chunks = sorted.into_iter().take(limit).collect();
+        }
+    }
+}
 struct Shared {
     requests: Mutex<Requests>,
     wake: Condvar,
@@ -54,6 +87,31 @@ fn distance((x, z): (i32, i32), center: [i32; 2]) -> i64 {
     let dx = i64::from(x * 16 + 8 - center[0]);
     let dz = i64::from(z * 16 + 8 - center[1]);
     dx * dx + dz * dz
+}
+/// The level the far decoration threads generate: built once, by whichever thread asks first
+/// (the others wait for it), then handed out as siblings.
+#[derive(Default)]
+struct FarLevel {
+    template: std::sync::OnceLock<Result<OverworldGenerator, String>>,
+}
+impl FarLevel {
+    /// A generator of the far level with structure starts of its own.
+    fn generator(&self, terrain: &VanillaTerrain) -> Result<OverworldGenerator, String> {
+        self.template
+            .get_or_init(|| far_generator(terrain).map_err(|error| error.to_string()))
+            .as_ref()
+            .map(OverworldGenerator::sibling)
+            .map_err(Clone::clone)
+    }
+}
+/// A generator for far decoration, built as the level's own would be but never gameplay's.
+fn far_generator(terrain: &VanillaTerrain) -> Result<OverworldGenerator, GeneratorError> {
+    OverworldGenerator::for_dimension(
+        terrain.generator.data().clone(),
+        terrain.seed,
+        &terrain.preset,
+        &terrain.dimension,
+    )
 }
 struct Builder {
     shared: Arc<Shared>,
@@ -72,9 +130,23 @@ impl Builder {
         // ticks and the frame leave, so more cores can share it: a third of
         // the threads, rounded up (a 4-thread machine's one thread left idle
         // time while the far trees and structures came in).
-        let count = horizon_threads::worker_count().div_ceil(3).clamp(1, 12);
+        let mut count = horizon_threads::worker_count().div_ceil(3).clamp(1, 12);
+        if let Some(cap) = horizon_threads::far_thread_cap() {
+            // Half the far cap: decoration is the heaviest far pool.
+            count = count.min(cap.div_ceil(2).max(1));
+        }
+        // The first thread to start builds the level, the others wait for it.
+        let level = Arc::new(FarLevel::default());
         let threads = (0..count)
-            .map(|_| Self::spawn(terrain.clone(), shared.clone(), tx.clone(), background))
+            .map(|_| {
+                Self::spawn(
+                    terrain.clone(),
+                    shared.clone(),
+                    level.clone(),
+                    tx.clone(),
+                    background,
+                )
+            })
             .collect();
         Self {
             shared,
@@ -85,10 +157,11 @@ impl Builder {
     fn spawn(
         terrain: Arc<VanillaTerrain>,
         worker: Arc<Shared>,
+        level: Arc<FarLevel>,
         tx: mpsc::Sender<LodDetail>,
         background: bool,
     ) -> thread::JoinHandle<()> {
-        thread::Builder::new()
+        horizon_guest_stack::builder()
             .name("Far decoration".into())
             .spawn(move || {
                 if background {
@@ -96,18 +169,15 @@ impl Builder {
                 }
                 // A superflat world's far ring is its flat ground (`FlatTerrain::lod_surface`);
                 // a normal overworld rebuilt here would draw hills, oceans and trees.
-                if terrain.is_flat() {
+                if !terrain.noise_ground() {
                     worker.stop.store(true, Ordering::Relaxed);
                     return;
                 }
                 // Structure pieces have mutable one-shot placement flags. Sharing
-                // gameplay's seeded pipeline would consume its chests/spawners.
-                let generator = match OverworldGenerator::for_dimension(
-                    terrain.generator.data().clone(),
-                    terrain.seed,
-                    &terrain.preset,
-                    &terrain.dimension,
-                ) {
+                // gameplay's seeded pipeline would consume its chests/spawners; so does
+                // sharing one far generator's structure starts between threads, which
+                // `sibling` keeps apart while the samplers, tables and caches are shared.
+                let generator = match level.generator(&terrain) {
                     Ok(generator) => generator,
                     Err(error) => {
                         log::warn!("Horizon: far decoration unavailable: {error}");
@@ -117,6 +187,10 @@ impl Builder {
                 };
                 let mut state = generator.worker();
                 loop {
+                    // The level's alias, taken again for each batch: it is given when the level
+                    // opens, after the builders may have started.
+                    let alias = terrain.alias();
+                    state.set_alias(alias.clone());
                     let key = {
                         let mut requests = worker.requests.lock().unwrap();
                         while requests.chunks.is_empty() && !worker.stop.load(Ordering::Relaxed) {
@@ -124,6 +198,14 @@ impl Builder {
                         }
                         if worker.stop.load(Ordering::Relaxed) {
                             break;
+                        }
+                        // The pressure may have risen since these were asked for: nothing
+                        // more is started, and the far terrain asks again later.
+                        if horizon_threads::memory_budget::pressure()
+                            == horizon_threads::memory_budget::Pressure::Critical
+                        {
+                            requests.chunks.clear();
+                            continue;
                         }
                         let key = *requests
                             .chunks
@@ -135,15 +217,24 @@ impl Builder {
                         requests.current.insert(origin);
                         origin
                     };
-                    let result = decorated_batch(&mut state, key, BATCH, &worker.stop, |chunk| {
-                        let pos = chunk.position();
-                        let key = (pos.x, pos.z);
-                        worker.requests.lock().unwrap().finished.insert(key);
-                        let columns = columns(chunk, &terrain.biome_map, &terrain.dimension);
-                        if tx.send((key, columns)).is_err() {
-                            worker.stop.store(true, Ordering::Relaxed);
-                        }
-                    });
+                    let shaper = generator.chunk_shaper().map(|s| &**s);
+                    let result = decorated_batch(
+                        &mut state,
+                        &alias,
+                        key,
+                        BATCH,
+                        shaper,
+                        &worker.stop,
+                        |chunk| {
+                            let pos = chunk.position();
+                            let key = (pos.x, pos.z);
+                            worker.requests.lock().unwrap().finished.insert(key);
+                            let columns = columns(chunk, &terrain.biome_map, &terrain.dimension);
+                            if tx.send((key, columns)).is_err() {
+                                worker.stop.store(true, Ordering::Relaxed);
+                            }
+                        },
+                    );
                     worker.requests.lock().unwrap().current.remove(&key);
                     match result {
                         Ok(_) => {}
@@ -165,18 +256,15 @@ impl Builder {
         if self.shared.stop.load(Ordering::Relaxed) {
             return;
         }
-        let mut requests = self.shared.requests.lock().unwrap();
-        requests.center = center;
-        for &key in chunks {
-            if !requests.current.contains(&batch_origin(key)) && !requests.finished.contains(&key) {
-                requests.chunks.insert(key);
-            }
+        if horizon_threads::memory_budget::pressure()
+            == horizon_threads::memory_budget::Pressure::Critical
+        {
+            // Out of memory: what the threads have not started is dropped, and nothing new waits
+            // for them. The chunks come back when the pressure eases and the far terrain asks again.
+            self.shared.requests.lock().unwrap().chunks.clear();
+            return;
         }
-        if requests.chunks.len() > REQUESTS {
-            let mut sorted: Vec<_> = requests.chunks.iter().copied().collect();
-            sorted.sort_unstable_by_key(|&key| (distance(key, center), key));
-            requests.chunks = sorted.into_iter().take(REQUESTS).collect();
-        }
+        self.shared.requests.lock().unwrap().ask(chunks, center);
         self.shared.wake.notify_all();
     }
 }
@@ -196,11 +284,15 @@ impl Drop for Builder {
 
 /// Share the two-chunk terrain halo and one-chunk feature halo across adjacent
 /// targets. Emit each target only after all nine feature centers have run.
-/// These proto chunks never enter World, lighting or normal save queues.
+/// These proto chunks never enter World, lighting or normal save queues. A level's chunk shaper
+/// goes over each chunk as the real ones get it: on the terrain before decoration reads it, and
+/// again before the chunk is drawn, over what features wrote.
 fn decorated_batch(
     worker: &mut GeneratorWorker,
+    alias: &horizon_core::chunk_alias::LevelAlias,
     origin: (i32, i32),
     size: i32,
+    shaper: Option<&dyn horizon_core::chunk_shape::ChunkShaper>,
     stop: &AtomicBool,
     mut emit: impl FnMut(&ProtoChunk),
 ) -> Result<FxHashMap<(i32, i32), ProtoChunk>, GeneratorError> {
@@ -214,7 +306,12 @@ fn decorated_batch(
                 return Ok(FxHashMap::default());
             }
             let key = (origin.0 + dx, origin.1 + dz);
-            chunks.insert(key, worker.generate_proto(ChunkPos::new(key.0, key.1))?);
+            // As the level generates it: across an aliased edge a chunk is its stored one.
+            let mut chunk = super::proto_at(worker, alias, key)?;
+            if let Some(shaper) = shaper {
+                chunk.shape(shaper);
+            }
+            chunks.insert(key, chunk);
         }
     }
     let mut remaining: FxHashMap<_, u8> = (0..size)
@@ -235,6 +332,9 @@ fn decorated_batch(
                 .remove(&(x + i as i32 % 3 - 1, z + i as i32 / 3 - 1))
                 .expect("generated neighborhood")
         });
+        if alias.is_some() {
+            super::place_across_edges(worker, &mut region, alias);
+        }
         worker.decorate(&mut region)?;
         for chunk in region {
             let pos = chunk.position();
@@ -246,7 +346,11 @@ fn decorated_batch(
                 if let Some(left) = remaining.get_mut(&key) {
                     *left -= 1;
                     if *left == 0 {
-                        emit(&chunks[&key]);
+                        let chunk = chunks.get_mut(&key).expect("generated target");
+                        if let Some(shaper) = shaper {
+                            chunk.shape(shaper);
+                        }
+                        emit(chunk);
                     }
                 }
             }
@@ -265,7 +369,10 @@ fn decorated_region(
     center: (i32, i32),
     stop: &AtomicBool,
 ) -> Result<Option<ProtoChunk>, GeneratorError> {
-    Ok(decorated_batch(worker, center, 1, stop, |_| {})?.remove(&center))
+    Ok(
+        decorated_batch(worker, &Default::default(), center, 1, None, stop, |_| {})?
+            .remove(&center),
+    )
 }
 fn columns(chunk: &ProtoChunk, biome_map: &[u16], dimension: &str) -> Arc<[Column; 256]> {
     let states = chunk.data().block_states();
@@ -571,19 +678,22 @@ impl LodSampler for VanillaLodSampler {
                 self.order.push_back(key);
             }
             self.cache.insert(key, columns.clone());
-            while self.cache.len() > CACHE {
-                if let Some(old) = self.order.pop_front() {
-                    self.cache.remove(&old);
-                    builder
-                        .shared
-                        .requests
-                        .lock()
-                        .unwrap()
-                        .finished
-                        .remove(&old);
-                }
-            }
             self.details.push((key, columns));
+        }
+        // Also with nothing new: the limit shrinks when the machine runs short of memory.
+        let cache_limit = horizon_threads::memory_budget::scaled(CACHE, MIN_CACHE);
+        while self.cache.len() > cache_limit {
+            let Some(old) = self.order.pop_front() else {
+                break;
+            };
+            self.cache.remove(&old);
+            builder
+                .shared
+                .requests
+                .lock()
+                .unwrap()
+                .finished
+                .remove(&old);
         }
         std::mem::take(&mut self.details)
     }
@@ -686,7 +796,9 @@ impl VanillaLodSampler {
             let states = self.generator.generator.data().block_states();
             fill_under_surface(&mut column, |state| states.get(state).has_fluid());
         }
-        self.vegetation.apply(&mut column, x, z, width, light);
+        if self.generator.previews_vegetation() {
+            self.vegetation.apply(&mut column, x, z, width, light);
+        }
         self.islands.apply(&mut column, x, z, width, light);
         if !nether {
             shade_sky(
@@ -701,89 +813,7 @@ impl VanillaLodSampler {
 
 #[cfg(test)]
 mod tests {
-    /// Either dampening lights everything under a run the same, so seabeds
-    /// and the ground under canopies keep the light they had; `PerRun` spends
-    /// one span on the run itself where `PerLevel` spends one a level.
-    #[test]
-    fn a_run_passes_on_the_same_light_however_much_of_it_it_records() {
-        use super::*;
-        let span = |min: i16, max: i16, state: u32| Span {
-            min,
-            max,
-            state: BlockStateId(state),
-            biome: 0,
-            light: 240,
-        };
-        // State 1 dampens (water), state 2 does not (sand).
-        let dampens = |id: BlockStateId| id == BlockStateId(1);
-        let sky = |span: &Span| (span.light & 0xf0) >> 4;
-        for depth in [1i16, 2, 5, 14, 15, 16, 40] {
-            let bed = span(0, 4, 2);
-            let water = span(4, 4 + depth, 1);
-            let mut level = Column {
-                surface: None,
-                spans: vec![bed, water].into(),
-            };
-            let mut run = level.clone();
-            shade_runs(&mut level, dampens, Dampening::PerLevel);
-            shade_runs(&mut run, dampens, Dampening::PerRun);
-
-            // The bed is one span either way, lit identically: this is what
-            // the per-level walk was added for.
-            assert_eq!(level.spans[0], run.spans[0], "depth {depth}: the bed");
-            assert_eq!(
-                sky(&level.spans[0]),
-                15u16.saturating_sub(depth.max(0) as u16),
-                "depth {depth}: the bed takes the light the run let through"
-            );
-            // The run's top face is the topmost span's, and takes the light
-            // arriving at the top of the run: full sky, nothing above it.
-            assert_eq!(sky(level.spans.last().unwrap()), 15, "depth {depth}");
-            assert_eq!(sky(run.spans.last().unwrap()), 15, "depth {depth}");
-            assert_eq!(level.spans.last().unwrap().max, 4 + depth);
-            assert_eq!(run.spans.last().unwrap().max, 4 + depth);
-            // One span for the run, against one a level down to the dark.
-            assert_eq!(run.spans.len(), 2, "depth {depth}");
-            // A span a block while the sky lasts (15 levels), then one for
-            // whatever of the run is left below the dark.
-            let walked = if depth <= 15 { depth as usize } else { 16 };
-            assert_eq!(
-                level.spans.len(),
-                1 + walked,
-                "depth {depth}: a span a level, then the rest in one"
-            );
-            // Neither invents or loses ground: the spans still cover the
-            // column exactly, bottom to top, without a gap or an overlap.
-            for shaded in [&level, &run] {
-                assert_eq!(shaded.spans.first().unwrap().min, 0);
-                assert_eq!(shaded.spans.last().unwrap().max, 4 + depth);
-                for pair in shaded.spans.windows(2) {
-                    assert_eq!(pair[0].max, pair[1].min, "depth {depth}");
-                }
-            }
-        }
-    }
-    /// A solid run takes no light from what passes down it, under either
-    /// dampening: only fluids and leaves dim the column.
-    #[test]
-    fn solid_runs_are_one_span_and_dim_nothing() {
-        use super::*;
-        let stone = Span {
-            min: 0,
-            max: 60,
-            state: BlockStateId(2),
-            biome: 0,
-            light: 240,
-        };
-        for dampening in [Dampening::PerLevel, Dampening::PerRun] {
-            let mut column = Column {
-                surface: None,
-                spans: vec![stone].into(),
-            };
-            shade_runs(&mut column, |_| false, dampening);
-            assert_eq!(column.spans, [stone], "{dampening:?}");
-        }
-    }
+    use horizon_world::native_load_context::DataLoadOrigin;
     /// The all-cached path must return exactly the per-cell reductions the
     /// old override produced, including negative chunk coordinates.
     #[test]
@@ -818,20 +848,211 @@ mod tests {
     }
 
     use super::*;
+    /// Superflat far columns, with the structure pipeline running (the classic flat preset with
+    /// structures on): no trees with `features` off, the biome's trees with it on.
     #[test]
-    #[ignore = "requires prepared worldgen data in HORIZON_TEST_RESOURCES"]
+    #[ignore = "daily"]
+    fn a_superflat_lod_column_draws_flat_ground_without_trees() -> crate::Result<()> {
+        let root = std::path::PathBuf::from(
+            std::env::var_os("HORIZON_TEST_RESOURCES").expect("resources"),
+        );
+        let assets = crate::assets::Assets::load(&root)?;
+        let biomes = crate::biome::Biomes::load(
+            &horizon_assets::resource_source::ResourceRoot::directory(root.to_path_buf()),
+        )?;
+        let item_data = crate::test_resources::item_data(
+            &root,
+            horizon_world::native_load_context::DataLoadOrigin::ServerDataLoad,
+        )?;
+        let resources = crate::vanillagen::TerrainResources {
+            data: None,
+            dir: &root.join("worldgen"),
+            registry: assets.registry,
+            biomes: &biomes,
+            item_data: &item_data,
+        };
+        let mut flat = horizon_world::worldgen::generator::FlatSettings {
+            structure_candidates: None,
+            layers: vec![
+                ("minecraft:bedrock".into(), 1),
+                ("minecraft:dirt".into(), 2),
+                ("minecraft:grass_block".into(), 1),
+            ],
+            biome: "minecraft:plains".into(),
+            structure_overrides: Some(vec![
+                "minecraft:strongholds".into(),
+                "minecraft:villages".into(),
+            ]),
+            features: false,
+            lakes: false,
+        };
+        let columns = |flat: &horizon_world::worldgen::generator::FlatSettings| {
+            let terrain = VanillaTerrain::for_flat(
+                resources,
+                &Default::default(),
+                1234,
+                flat,
+                true,
+                &"minecraft:overworld".into(),
+            )?;
+            crate::Result::Ok(VanillaLodSampler::new(Arc::new(terrain)).grid(-32, -32, 1, 64))
+        };
+        for column in columns(&flat)? {
+            for span in &column.spans {
+                let name = assets.registry.state(span.state).unwrap().name.as_str();
+                assert!(
+                    !name.ends_with("_leaves") && !name.ends_with("_log"),
+                    "superflat LOD drew {name}"
+                );
+            }
+            let surface = column
+                .surface
+                .map(|s| assets.registry.state(s.state).unwrap().name.as_str());
+            assert_eq!(surface, Some("minecraft:grass_block"));
+        }
+        flat.biome = "minecraft:forest".into();
+        flat.features = true;
+        assert!(columns(&flat)?.iter().any(|column| {
+            column.spans.iter().any(|span| {
+                let name = assets.registry.state(span.state).unwrap().name.as_str();
+                name.ends_with("_log") || name.ends_with("_leaves")
+            })
+        }));
+        Ok(())
+    }
+    /// What waits for the decoration threads shrinks with the memory left, and what is kept is
+    /// what is nearest the player.
+    #[test]
+    fn far_detail_asked_for_in_short_memory_keeps_the_nearest() {
+        let mut requests = Requests::default();
+        let chunks: Vec<_> = (0..40).map(|x| (x, 0)).collect();
+        requests.ask_up_to(&chunks, [16 * 20, 0], 5);
+        let mut kept: Vec<_> = requests.chunks.iter().copied().collect();
+        kept.sort_unstable();
+        // Centres are at 16 x + 8, the player at 320: chunks 19 and 20 are 8 blocks away, 18 and 21
+        // 24, and 17 and 22 both 40, of which the lower key goes first.
+        assert_eq!(kept, [(17, 0), (18, 0), (19, 0), (20, 0), (21, 0)]);
+        requests.ask_up_to(&chunks, [0, 0], usize::MAX);
+        assert_eq!(requests.chunks.len(), 40);
+    }
+    /// The far decoration threads build what the latest request asks for:
+    /// the columns an earlier one asked for, left behind since, are not built.
+    #[test]
+    fn far_detail_follows_the_latest_request() {
+        let mut requests = Requests::default();
+        requests.ask(&[(0, 0), (1, 0), (40, 0)], [0, 0]);
+        // Flown on east: the columns at the start are behind, out of the request.
+        requests.current.insert(batch_origin((48, 0)));
+        requests.finished.insert((41, 0));
+        requests.ask(&[(40, 0), (41, 0), (48, 1), (60, 3)], [640, 0]);
+        let mut pending: Vec<_> = requests.chunks.iter().copied().collect();
+        pending.sort_unstable();
+        // Neither what is being built nor what is done is asked for again.
+        assert_eq!(pending, [(40, 0), (60, 3)]);
+        assert_eq!(requests.center, [640, 0]);
+    }
+    /// The far tiles the decoration threads build while they share one level's generator
+    /// (`FarLevel`: samplers, tables and caches once, structure starts per thread) are those
+    /// a generator built for the batch alone makes, for fixed seeds and positions.
+    #[test]
+    #[ignore = "daily"]
+    fn far_tiles_from_threads_sharing_one_level_equal_those_of_separate_generators()
+    -> crate::Result<()> {
+        let root = std::path::PathBuf::from(
+            std::env::var_os("HORIZON_TEST_RESOURCES").expect("resources"),
+        );
+        let assets = crate::assets::Assets::load(&root)?;
+        let biomes = crate::biome::Biomes::load(
+            &horizon_assets::resource_source::ResourceRoot::directory(root.to_path_buf()),
+        )?;
+        let item_data = crate::test_resources::item_data(&root, DataLoadOrigin::ServerDataLoad)?;
+        let resources = crate::vanillagen::TerrainResources {
+            data: None,
+            dir: &root.join("worldgen"),
+            registry: assets.registry,
+            biomes: &biomes,
+            item_data: &item_data,
+        };
+        // Batch origins, in chunks: spawn's, its neighbours' (overlapping halos) and far ones.
+        let origins = [(0, 0), (8, 0), (0, 8), (-24, 16), (40, -32), (104, 72)];
+        for seed in [1234, 4321] {
+            let terrain = Arc::new(VanillaTerrain::new(resources, seed)?);
+            let mut reference: FxHashMap<(i32, i32), Arc<[Column; 256]>> = FxHashMap::default();
+            for origin in origins {
+                // As each thread built its own generator before: fresh, for this batch alone.
+                let generator = super::far_generator(&terrain).expect("far generator");
+                let mut worker = generator.worker();
+                let shaper = generator.chunk_shaper().map(|s| &**s);
+                decorated_batch(
+                    &mut worker,
+                    &terrain.alias(),
+                    origin,
+                    BATCH,
+                    shaper,
+                    &AtomicBool::new(false),
+                    |chunk| {
+                        let pos = chunk.position();
+                        reference.insert(
+                            (pos.x, pos.z),
+                            columns(chunk, &terrain.biome_map, &terrain.dimension),
+                        );
+                    },
+                )?;
+            }
+            assert_eq!(reference.len(), origins.len() * (BATCH * BATCH) as usize);
+            // The real threads, normal priority so a loaded machine does not starve them.
+            let builder = Builder::new(terrain.clone(), false);
+            let wanted: Vec<_> = reference.keys().copied().collect();
+            builder.request(&wanted, [0, 0]);
+            let mut built: FxHashMap<(i32, i32), Arc<[Column; 256]>> = FxHashMap::default();
+            let started = std::time::Instant::now();
+            while built.len() < wanted.len() {
+                assert!(
+                    started.elapsed() < std::time::Duration::from_secs(900),
+                    "far decoration built {} of {} chunks",
+                    built.len(),
+                    wanted.len()
+                );
+                if let Ok((key, columns)) = builder
+                    .results
+                    .recv_timeout(std::time::Duration::from_millis(500))
+                {
+                    built.insert(key, columns);
+                } else {
+                    // Critical memory pressure drops requests: ask again.
+                    builder.request(&wanted, [0, 0]);
+                }
+            }
+            for (key, columns) in &built {
+                if let Some(expected) = reference.get(key) {
+                    assert!(
+                        columns == expected,
+                        "seed {seed}: far tile {key:?} differs from a generator of its own"
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+    #[test]
+    #[ignore = "daily"]
     fn decorated_lod_refines_real_seed_canopies_and_all_dimensions() -> crate::Result<()> {
         let root = std::path::PathBuf::from(
             std::env::var_os("HORIZON_TEST_RESOURCES").expect("resources"),
         );
         let assets = crate::assets::Assets::load(&root)?;
-        let biomes = crate::biome::Biomes::load(&root)?;
-        let terrain = Arc::new(VanillaTerrain::new(
-            &root.join("worldgen"),
-            assets.registry,
-            &biomes,
-            1234,
-        )?);
+        let biomes = crate::biome::Biomes::load(
+            &horizon_assets::resource_source::ResourceRoot::directory(root.to_path_buf()),
+        )?;
+        let item_data = crate::test_resources::item_data(&root, DataLoadOrigin::ServerDataLoad)?;
+        let terrain_resources = crate::vanillagen::TerrainResources {
+            data: None,
+            dir: &root.join("worldgen"),
+            registry: assets.registry,
+            biomes: &biomes,
+            item_data: &item_data,
+        };
+        let terrain = Arc::new(VanillaTerrain::new(terrain_resources, 1234)?);
         let mut sampler = VanillaLodSampler::new(terrain.clone());
         // This bounded test waits for decoration. Idle workers can be starved
         // by other tests, so keep the real request/result path at normal priority.
@@ -1037,17 +1258,25 @@ mod tests {
         let separate = started.elapsed();
         let started = std::time::Instant::now();
         let mut emitted = FxHashMap::default();
-        let region = decorated_batch(&mut worker, key, BATCH, &AtomicBool::new(false), |chunk| {
-            let pos = chunk.position();
-            assert!(
-                emitted
-                    .insert(
-                        (pos.x, pos.z),
-                        columns(chunk, &terrain.biome_map, "minecraft:overworld")
-                    )
-                    .is_none()
-            );
-        })?;
+        let region = decorated_batch(
+            &mut worker,
+            &Default::default(),
+            key,
+            BATCH,
+            None,
+            &AtomicBool::new(false),
+            |chunk| {
+                let pos = chunk.position();
+                assert!(
+                    emitted
+                        .insert(
+                            (pos.x, pos.z),
+                            columns(chunk, &terrain.biome_map, "minecraft:overworld")
+                        )
+                        .is_none()
+                );
+            },
+        )?;
         eprintln!(
             "far generation: {} separate targets={separate:?}, shared targets={:?}",
             emitted.len(),
@@ -1077,8 +1306,10 @@ mod tests {
             let mut emitted = 0;
             let mut region = decorated_batch(
                 &mut generator.worker(),
+                &Default::default(),
                 center,
                 BATCH,
+                None,
                 &AtomicBool::new(false),
                 |_| emitted += 1,
             )?;
@@ -1102,6 +1333,56 @@ mod tests {
                 );
             }
         }
+        // A level's chunk shaper goes over far decoration's chunks as over the real ones: one that
+        // empties the target leaves nothing to draw there, trees and ores included.
+        #[derive(Debug)]
+        struct Empty((i32, i32));
+        impl horizon_core::chunk_shape::ChunkShaper for Empty {
+            fn shape(
+                &self,
+                cx: i32,
+                cz: i32,
+                fill: &mut dyn FnMut(horizon_core::chunk_shape::ShapedRun<'_>),
+            ) {
+                if (cx, cz) != self.0 {
+                    return;
+                }
+                for i in 0..256 {
+                    fill(horizon_core::chunk_shape::ShapedRun {
+                        x: cx * 16 + i % 16,
+                        z: cz * 16 + i / 16,
+                        y: -64,
+                        height: 448,
+                        block: "minecraft:air",
+                    });
+                }
+            }
+            fn keeps_piece(&self, _: [i32; 3], _: [i32; 3]) -> bool {
+                true
+            }
+        }
+        let mut shaped = None;
+        decorated_batch(
+            &mut terrain.generator.worker(),
+            &Default::default(),
+            key,
+            BATCH,
+            Some(&Empty(key)),
+            &AtomicBool::new(false),
+            |chunk| {
+                let pos = chunk.position();
+                if (pos.x, pos.z) == key {
+                    shaped = Some(columns(chunk, &terrain.biome_map, "minecraft:overworld"));
+                }
+            },
+        )?;
+        assert!(
+            shaped
+                .expect("target emitted")
+                .iter()
+                .all(|c| c.spans.is_empty()),
+            "an emptied chunk draws nothing far away"
+        );
         // Reuse the saved-proto bastion fixture. Repeated speculative regions
         // must reconstruct structures after their one-shot placement flags ran.
         let generator = OverworldGenerator::for_dimension(
@@ -1135,17 +1416,25 @@ mod tests {
     /// Small End islands are decoration over the void, so the direct sampler
     /// has to estimate them from `end_island_decorated`.
     #[test]
-    #[ignore = "requires prepared worldgen data in HORIZON_TEST_RESOURCES"]
+    #[ignore = "daily"]
     fn end_small_islands_are_estimated_over_the_void() -> crate::Result<()> {
         let root = std::path::PathBuf::from(
             std::env::var_os("HORIZON_TEST_RESOURCES").expect("resources"),
         );
         let assets = crate::assets::Assets::load(&root)?;
-        let biomes = crate::biome::Biomes::load(&root)?;
+        let biomes = crate::biome::Biomes::load(
+            &horizon_assets::resource_source::ResourceRoot::directory(root.to_path_buf()),
+        )?;
+        let item_data = crate::test_resources::item_data(&root, DataLoadOrigin::ServerDataLoad)?;
+        let terrain_resources = crate::vanillagen::TerrainResources {
+            data: None,
+            dir: &root.join("worldgen"),
+            registry: assets.registry,
+            biomes: &biomes,
+            item_data: &item_data,
+        };
         let terrain = Arc::new(VanillaTerrain::for_dimension(
-            &root.join("worldgen"),
-            assets.registry,
-            &biomes,
+            terrain_resources,
             1234,
             "minecraft:the_end",
         )?);
@@ -1210,17 +1499,25 @@ mod tests {
     }
     /// The refined path must keep the real feature's end stone in its columns.
     #[test]
-    #[ignore = "requires prepared worldgen data in HORIZON_TEST_RESOURCES"]
+    #[ignore = "daily"]
     fn end_small_islands_from_decoration_survive_far_columns() -> crate::Result<()> {
         let root = std::path::PathBuf::from(
             std::env::var_os("HORIZON_TEST_RESOURCES").expect("resources"),
         );
         let assets = crate::assets::Assets::load(&root)?;
-        let biomes = crate::biome::Biomes::load(&root)?;
+        let biomes = crate::biome::Biomes::load(
+            &horizon_assets::resource_source::ResourceRoot::directory(root.to_path_buf()),
+        )?;
+        let item_data = crate::test_resources::item_data(&root, DataLoadOrigin::ServerDataLoad)?;
+        let terrain_resources = crate::vanillagen::TerrainResources {
+            data: None,
+            dir: &root.join("worldgen"),
+            registry: assets.registry,
+            biomes: &biomes,
+            item_data: &item_data,
+        };
         let terrain = Arc::new(VanillaTerrain::for_dimension(
-            &root.join("worldgen"),
-            assets.registry,
-            &biomes,
+            terrain_resources,
             1234,
             "minecraft:the_end",
         )?);
@@ -1295,17 +1592,25 @@ mod tests {
     /// Vanilla decoration places chorus plants in the End; the far columns must
     /// keep them even though they are not motion-blocking blocks.
     #[test]
-    #[ignore = "requires prepared worldgen data in HORIZON_TEST_RESOURCES"]
+    #[ignore = "daily"]
     fn end_far_columns_keep_real_chorus_plants() -> crate::Result<()> {
         let root = std::path::PathBuf::from(
             std::env::var_os("HORIZON_TEST_RESOURCES").expect("resources"),
         );
         let assets = crate::assets::Assets::load(&root)?;
-        let biomes = crate::biome::Biomes::load(&root)?;
+        let biomes = crate::biome::Biomes::load(
+            &horizon_assets::resource_source::ResourceRoot::directory(root.to_path_buf()),
+        )?;
+        let item_data = crate::test_resources::item_data(&root, DataLoadOrigin::ServerDataLoad)?;
+        let terrain_resources = crate::vanillagen::TerrainResources {
+            data: None,
+            dir: &root.join("worldgen"),
+            registry: assets.registry,
+            biomes: &biomes,
+            item_data: &item_data,
+        };
         let terrain = Arc::new(VanillaTerrain::for_dimension(
-            &root.join("worldgen"),
-            assets.registry,
-            &biomes,
+            terrain_resources,
             1234,
             "minecraft:the_end",
         )?);

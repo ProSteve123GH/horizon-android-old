@@ -82,6 +82,8 @@ pub struct TouchControls {
     pub inventory_mode: bool,
     /// The on-screen control editor, while editing.
     pub editor: Option<editor::Editor>,
+    /// Shift is held in the inventory (the sneak button shows held).
+    pub inventory_shift: bool,
     /// Fingers bound to custom buttons, by id.
     custom_fingers: BTreeMap<u64, String>,
     /// Key or action presses from custom buttons.
@@ -650,7 +652,8 @@ impl TouchControls {
             return [0.0; 2];
         }
         let aspect = self.aspect();
-        let attack_look = self.settings.attack_button_look && self.crosshair();
+        let attack_look =
+            self.settings.attack_button_look && self.crosshair() && !self.inventory_mode;
         let Some((role, previous)) = self.fingers.get_mut(&id) else {
             return [0.0; 2];
         };
@@ -776,6 +779,7 @@ impl TouchControls {
 
     /// Lets go of everything: fingers, latched presses, requests.
     pub fn clear(&mut self) {
+        self.inventory_shift = false;
         self.fingers.clear();
         self.clear_custom();
         self.last_sneak_tap = None;

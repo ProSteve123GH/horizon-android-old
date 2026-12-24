@@ -12,8 +12,6 @@
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
       forLinuxSystems = f: nixpkgs.lib.genAttrs linuxSystems (system: f nixpkgs.legacyPackages.${system});
 
-      # The game's packages, built from this workspace (nix/, docs/nix.md). Releases are tagged by
-      # release.yml, which never uses this flake, so a build from it says which commit it is.
       version = "0-unstable-${builtins.substring 0 8 (self.lastModifiedDate or "19700101")}";
       gamePackages = pkgs:
         let
@@ -26,11 +24,125 @@
           };
         in packages;
     in {
-      packages = forAllSystems (pkgs: gamePackages pkgs);
+      packages = forAllSystems (pkgs: gamePackages pkgs // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux (
+        let
+          pname = "horizon-launcher";
 
-      overlays.default = final: prev: gamePackages final;
+          unwrapped = pkgs.rustPlatform.buildRustPackage {
+            pname = "${pname}-unwrapped";
+            inherit version;
 
-      # services.horizon-server (docs/nix.md).
+            src = self;
+            cargoRoot = "launcher";
+            buildAndTestSubdir = "launcher";
+            cargoLock = {
+              lockFile = ./launcher/Cargo.lock;
+            };
+
+            nativeBuildInputs = with pkgs; [
+              pkg-config
+            ];
+
+            buildInputs = with pkgs; [
+              libxkbcommon
+              wayland
+              libx11
+              libxcb
+              fontconfig
+              vulkan-loader
+              alsa-lib
+              udev
+              aws-lc
+            ];
+
+            doCheck = false;
+          };
+
+          desktopItem = pkgs.makeDesktopItem {
+            name = pname;
+            desktopName = "Horizon";
+            genericName = "Game launcher";
+            comment = "Install, prepare and play Horizon, Minecraft: Java Edition rewritten in Rust";
+            exec = pname;
+            icon = "horizon";
+            categories = [ "Game" ];
+            startupWMClass = "horizon-launcher";
+          };
+
+          horizonLauncher = pkgs.buildFHSEnv {
+            inherit pname version;
+
+            targetPkgs = pkgs: with pkgs; [
+              vulkan-loader
+              libglvnd
+              wayland
+              libxkbcommon
+              libx11
+              libxcb
+              libxcursor
+              libxext
+              libxi
+              libxrandr
+              libxrender
+              libxxf86vm
+
+              udev
+              udev.dev
+              alsa-lib
+              alsa-lib.dev
+
+              fontconfig
+              freetype
+              dbus
+              xdg-utils
+              procps
+
+              zlib
+              libxtst
+
+              gamemode
+
+              gcc
+              glibc.dev
+              pkg-config
+            ];
+
+            runScript = "${unwrapped}/bin/horizon-launcher";
+
+            profile = ''
+              export HORIZON_LAUNCHER_NO_SELF_UPDATE=1
+              export HORIZON_LAUNCHER_DESKTOP_EXEC="''${HORIZON_LAUNCHER_DESKTOP_EXEC:-${pname}}"
+              export PKG_CONFIG_PATH="/usr/lib/pkgconfig:/usr/share/pkgconfig:''${PKG_CONFIG_PATH:-}"
+            '';
+
+            extraInstallCommands = ''
+              install -Dm444 ${desktopItem}/share/applications/${pname}.desktop -t $out/share/applications
+              if [ -d ${./packaging/icons/hicolor} ]; then
+                mkdir -p $out/share/icons/hicolor
+                cp -r ${./packaging/icons/hicolor}/. $out/share/icons/hicolor/
+              fi
+            '';
+
+            passthru = { inherit unwrapped; };
+
+            meta = with pkgs.lib; {
+              description = "Launcher for Horizon, Minecraft: Java Edition rewritten in Rust";
+              homepage = "https://playhorizon.dev";
+              license = licenses.lgpl3Plus;
+              platforms = [ "x86_64-linux" "aarch64-linux" ];
+              mainProgram = pname;
+            };
+          };
+        in {
+          horizon-launcher = horizonLauncher;
+          default = horizonLauncher;
+        })
+      );
+
+      overlays.default = final: prev: {
+        horizon-launcher = self.packages.${final.stdenv.hostPlatform.system}.horizon-launcher;
+      } // gamePackages final;
+
       nixosModules = {
         horizon-server = import ./nix/module.nix { inherit self; };
         default = self.nixosModules.horizon-server;
@@ -39,7 +151,6 @@
       checks = forAllSystems (pkgs: {
         inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) horizon-server horizon-prepare;
       } // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-        # The module in a VM, without any of Mojang's files.
         nixos-module = pkgs.testers.runNixOSTest (import ./nix/tests/server.nix { inherit self; });
       });
 

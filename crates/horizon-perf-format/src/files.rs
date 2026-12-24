@@ -46,11 +46,32 @@ pub fn is_capture_name(name: &str) -> bool {
         return false;
     };
     let b = stamp.as_bytes();
-    b.len() == 15
-        && b[8] == b'-'
-        && b.iter()
+    if b.len() != 15
+        || b[8] != b'-'
+        || !b
+            .iter()
             .enumerate()
             .all(|(i, c)| i == 8 || c.is_ascii_digit())
+    {
+        return false;
+    }
+    let n = |at: usize, len: usize| {
+        b[at..at + len]
+            .iter()
+            .fold(0, |v, c| v * 10 + u32::from(c - b'0'))
+    };
+    let (y, m, d) = (n(0, 4), n(4, 2), n(6, 2));
+    let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+    let days = match m {
+        2 => 28 + u32::from(leap),
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    (1..=12).contains(&m)
+        && (1..=days).contains(&d)
+        && n(9, 2) < 24
+        && n(11, 2) < 60
+        && n(13, 2) < 60
 }
 
 /// Creates the folder and a new capture file in it named for `unix_secs`, or the next free second.
@@ -75,7 +96,15 @@ pub fn create_at(path: &Path) -> io::Result<File> {
     File::create(path)
 }
 
-/// Deletes the oldest captures beyond `max_files` or `max_bytes` together, never `keep` or a file that isn't named like a capture.
+fn remove_summary(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
+}
+
+/// Deletes the oldest captures beyond the limits and their summaries. Also
+/// reconcile orphaned summaries from interrupted cleanup or manual deletion.
 pub fn retain(
     dir: &Path,
     keep: &Path,
@@ -89,6 +118,12 @@ pub fn retain(
         let meta = entry.metadata()?;
         if meta.is_file() && is_capture_name(&name) {
             files.push((name, entry.path(), meta.len()));
+        } else if meta.is_file()
+            && let Some(capture) = name.strip_suffix(".summary.json")
+            && is_capture_name(capture)
+            && !dir.join(capture).try_exists()?
+        {
+            remove_summary(&entry.path())?;
         }
     }
     files.sort();
@@ -102,6 +137,8 @@ pub fn retain(
         if path == keep {
             continue;
         }
+        // If cleanup fails the pair stays eligible for the next retention pass.
+        remove_summary(&path.with_extension("hzperf.summary.json"))?;
         fs::remove_file(&path)?;
         count -= 1;
         bytes -= len;

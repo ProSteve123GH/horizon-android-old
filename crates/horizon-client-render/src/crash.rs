@@ -1,19 +1,33 @@
 //! Crash reports, laid out like vanilla's CrashReport.getFriendlyReport: a comment, the time,
 //! a description, the error with its stack, then the details of the game and the machine.
 //! Written to `crash-reports/crash-<yyyy-MM-dd_HH.mm.ss>-client.txt` in the game folder when
-//! the main thread panics or `main` gets an error back. It leaves the machine only scrubbed, and
-//! only if the player allows crash reports (`telemetry`).
+//! the main thread panics or `main` gets an error back. It stays a local file: the player
+//! reads it and shares it by hand.
+pub use mod_api::content::crash::{
+    ConvertedCall, ConvertedPackage, ConvertedPackageGuard, ConvertedPackages, ModCall, ModGuard,
+    current_converted_call, current_native_mod,
+};
+// Tests run without the executable's startup: the platform's versions install the crash
+// backend on first use and keep details, as the started game's do.
+#[cfg(not(test))]
+use mod_api::content::crash::details;
+#[cfg(not(test))]
+pub use mod_api::content::crash::{clear_detail, enter_native_mod, set_detail};
+#[cfg(test)]
+use mod_platform::content::crash::details;
+#[cfg(test)]
+pub use mod_platform::content::crash::{clear_detail, enter_native_mod, set_detail};
 use std::cell::{Cell, RefCell};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local};
+use horizon_items::items::ItemStack;
 use horizon_system::{command_output, machine_arch};
 
-/// What the game is doing, set as it goes: graphics adapter, settings, packs, world.
-static DETAILS: Mutex<Vec<(&'static str, String)>> = Mutex::new(Vec::new());
 static REPORTED: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
@@ -21,58 +35,36 @@ thread_local! {
     static CONTAINED: Cell<u32> = const { Cell::new(0) };
     /// The message of the last panic `contain` caught on this thread, from the hook.
     static CAUGHT: RefCell<Option<String>> = const { RefCell::new(None) };
-    /// The native mod hook this thread is inside, for the panic hook to name.
-    static IN_NATIVE_MOD: Cell<Option<NativeModCall>> = const { Cell::new(None) };
 }
 
-/// A call into one hook of a native mod.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NativeModCall {
-    /// The mod's `[mod] id`, None in a build that didn't name its mods.
-    pub id: Option<&'static str>,
-    /// Its place in dispatch order, which names it then.
-    pub index: usize,
-    pub hook: &'static str,
-}
-
-/// Marks this thread as inside `call` until the guard drops, which also happens while a panic
-/// unwinds. A hook called from a hook is named by the inner call.
-pub fn enter_native_mod(call: NativeModCall) -> NativeModGuard {
-    NativeModGuard {
-        outer: IN_NATIVE_MOD.with(|c| c.replace(Some(call))),
-    }
-}
-
-/// The native mod call this thread is currently inside, if any.
-pub fn current_native_mod() -> Option<NativeModCall> {
-    IN_NATIVE_MOD.with(Cell::get)
-}
-
-/// Puts back the call that `enter_native_mod` found.
-#[must_use]
-pub struct NativeModGuard {
-    outer: Option<NativeModCall>,
-}
-
-impl Drop for NativeModGuard {
-    fn drop(&mut self) {
-        IN_NATIVE_MOD.with(|c| c.set(self.outer));
-    }
-}
-
-/// `message`, with the native mod hook this thread is inside, if any.
+/// `message`, with the native mod hook this thread is inside, if any, and the converted package
+/// the hook's runtime is executing.
 fn attributed(message: String) -> String {
-    match IN_NATIVE_MOD.with(Cell::get) {
-        Some(NativeModCall {
-            id: Some(id), hook, ..
-        }) => format!("{message}\nin native mod {id}, hook {hook}"),
-        Some(NativeModCall {
-            id: None,
-            index,
-            hook,
-        }) => format!("{message}\nin native mod #{index}, hook {hook}"),
-        None => message,
+    let Some(call) = mod_api::content::crash::current_native_call() else {
+        return message;
+    };
+    let part = call
+        .part
+        .map(|part| format!(", part {part}"))
+        .unwrap_or_default();
+    let mut out = format!(
+        "{message}\nin native mod {}, hook {}{part}",
+        call.id, call.hook
+    );
+    if let Some(scoped) = mod_api::content::crash::current_converted_call()
+        && scoped.runtime == call.id
+    {
+        // `export` and `site` come from the runtime, and for wasm from module bytes: a name
+        // with a newline could forge another line of this report, so keep each on one line.
+        let _ = write!(
+            out,
+            "\nin converted package {}, export {}, call site {}",
+            scoped.package,
+            scoped.export.escape_debug(),
+            scoped.site.escape_debug()
+        );
     }
+    out
 }
 
 /// Runs `f`, and returns a panic in it as an error with the panic's message instead of letting
@@ -93,7 +85,7 @@ pub fn contain<T>(f: impl FnOnce() -> T) -> Result<T, String> {
 /// For the hook: a panic inside `contain` is logged with its stack and kept for `contain` to
 /// return. False for any other panic.
 fn contained_panic(info: &std::panic::PanicHookInfo) -> bool {
-    if CONTAINED.with(Cell::get) == 0 {
+    if CONTAINED.with(Cell::get) == 0 && !mod_api::content::crash::in_recovery_scope() {
         return false;
     }
     let message = panic_message(info);
@@ -113,27 +105,6 @@ fn contained_panic(info: &std::panic::PanicHookInfo) -> bool {
     true
 }
 
-/// Sets one line of the report's details (replacing the last value under `key`).
-pub fn set_detail(key: &'static str, value: impl Into<String>) {
-    let mut details = DETAILS.lock().unwrap_or_else(|e| e.into_inner());
-    let value = value.into();
-    match details.iter_mut().find(|(k, _)| *k == key) {
-        Some(entry) => entry.1 = value,
-        None => details.push((key, value)),
-    }
-}
-
-pub fn clear_detail(key: &'static str) {
-    DETAILS
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .retain(|(k, _)| *k != key);
-}
-
-fn details() -> Vec<(&'static str, String)> {
-    DETAILS.lock().unwrap_or_else(|e| e.into_inner()).clone()
-}
-
 /// Vanilla picks a line from a list of jokes; these only say what happened.
 const COMMENTS: &[&str] = &[
     "Something went wrong.",
@@ -142,9 +113,34 @@ const COMMENTS: &[&str] = &[
     "Details below.",
 ];
 
+/// `ReportType.NETWORK_PROTOCOL_ERROR`'s comments: vanilla's are jokes too, these only say what
+/// happened.
+const NETWORK_COMMENTS: &[&str] = &[
+    "The connection ended here.",
+    "The connection to the server failed.",
+    "Details below.",
+];
+
+/// A `ReportType`: the report's first line and the comments its second line picks from.
+struct ReportType {
+    header: &'static str,
+    comments: &'static [&'static str],
+}
+const CRASH: ReportType = ReportType {
+    header: "Horizon Crash Report",
+    comments: COMMENTS,
+};
+/// `ReportType.NETWORK_PROTOCOL_ERROR`, a disconnect's report.
+const NETWORK_PROTOCOL_ERROR: ReportType = ReportType {
+    header: "Horizon Network Protocol Error Report",
+    comments: NETWORK_COMMENTS,
+};
+
 /// One crash, ready to be written.
 pub struct Report {
     pub time: DateTime<Local>,
+    /// The lines mods put under the title (`Registrar::crash_header`), `<mod id>: <text>`.
+    pub headers: Vec<String>,
     pub description: String,
     /// The error's message, first line of the stack section.
     pub error: String,
@@ -162,13 +158,39 @@ pub fn file_name(time: &DateTime<Local>, side: &str) -> String {
     format!("crash-{}-{side}.txt", time.format("%Y-%m-%d_%H.%M.%S"))
 }
 
+/// `disconnect-2026-10-14_09.05.07-client.txt` (`storeDisconnectionReport`'s
+/// `"disconnect-" + Util.getFilenameFormattedDateTime() + "-client.txt"`).
+pub fn disconnect_file_name(time: &DateTime<Local>) -> String {
+    format!("disconnect-{}-client.txt", time.format("%Y-%m-%d_%H.%M.%S"))
+}
+
 impl Report {
     /// The report's text.
     pub fn text(&self) -> String {
-        let comment = COMMENTS[self.time.timestamp().rem_euclid(COMMENTS.len() as i64) as usize];
+        self.text_as(&CRASH, &[], &[])
+    }
+
+    /// `CrashReport.getFriendlyReport(reportType, extraComments)`: the header, a comment, then
+    /// each extra comment on its own `// ` line; `connection` is the `Connection` category
+    /// (`PacketUtils.fillCrashReport`), left out when empty.
+    fn text_as(
+        &self,
+        kind: &ReportType,
+        extra_comments: &[String],
+        connection: &[(String, String)],
+    ) -> String {
+        let comments = kind.comments;
+        let comment = comments[self.time.timestamp().rem_euclid(comments.len() as i64) as usize];
         let mut out = String::new();
-        let _ = writeln!(out, "---- Horizon Crash Report ----");
-        let _ = writeln!(out, "// {comment}\n");
+        let _ = writeln!(out, "---- {} ----", kind.header);
+        for header in &self.headers {
+            let _ = writeln!(out, "{header}");
+        }
+        let _ = writeln!(out, "// {comment}");
+        for extra in extra_comments {
+            let _ = writeln!(out, "// {extra}");
+        }
+        let _ = writeln!(out);
         let _ = writeln!(out, "Time: {}", self.time.format("%Y-%m-%d %H:%M:%S"));
         let _ = writeln!(out, "Description: {}\n", self.description);
         let _ = writeln!(out, "{}", self.error);
@@ -182,6 +204,14 @@ impl Report {
         let _ = writeln!(out, "{}\n", "-".repeat(87));
         let _ = writeln!(out, "-- Head --");
         let _ = writeln!(out, "Thread: {}\n", self.thread);
+        if !connection.is_empty() {
+            let _ = writeln!(out, "-- Connection --");
+            let _ = writeln!(out, "Details:");
+            for (key, value) in connection {
+                let _ = writeln!(out, "\t{key}: {value}");
+            }
+            let _ = writeln!(out);
+        }
         let _ = writeln!(out, "-- System Details --");
         let _ = writeln!(out, "Details:");
         for (key, value) in &self.details {
@@ -201,6 +231,62 @@ impl Report {
         let path = dir.join(file_name(&self.time, self.side));
         std::fs::write(&path, self.text())?;
         Ok(path)
+    }
+}
+
+/// `ClientCommonPacketListenerImpl.storeDisconnectionReport`: the exception that ended the
+/// connection, as a "Packet handling error" report (`ReportType.NETWORK_PROTOCOL_ERROR`) in
+/// `game_dir/debug`, with the server's bug reporting link as an extra comment when it sent one.
+/// `connection` is the `Connection` category's details. The report's path; None when it could not
+/// be written (`CrashReport.saveToFile` logs it, and the screen offers no folder).
+pub fn save_disconnect_report(
+    game_dir: &Path,
+    error: &str,
+    connection: &[(String, String)],
+    bug_report: Option<&str>,
+) -> Option<PathBuf> {
+    let report = Report {
+        time: Local::now(),
+        headers: mod_headers(),
+        description: "Packet handling error".into(),
+        error: error.to_owned(),
+        stack: String::new(),
+        thread: thread_name("client"),
+        side: "client",
+        details: system_details("client"),
+        log: crate::logging::recent_lines(),
+    };
+    let path = game_dir
+        .join("debug")
+        .join(disconnect_file_name(&report.time));
+    write_disconnect_report(&report, &path, connection, bug_report)
+}
+
+fn write_disconnect_report(
+    report: &Report,
+    path: &Path,
+    connection: &[(String, String)],
+    bug_report: Option<&str>,
+) -> Option<PathBuf> {
+    let extra: Vec<String> = bug_report
+        .map(|link| format!("Server bug reporting link: {link}"))
+        .into_iter()
+        .collect();
+    let written = path
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| {
+            std::fs::write(
+                path,
+                report.text_as(&NETWORK_PROTOCOL_ERROR, &extra, connection),
+            )
+        });
+    match written {
+        Ok(()) => Some(path.to_owned()),
+        Err(e) => {
+            log::error!("Could not save crash report to {}: {e}", path.display());
+            None
+        }
     }
 }
 
@@ -278,7 +364,7 @@ pub(crate) fn operating_system() -> String {
 
 /// Logical processors and the CPU's name (`12x AMD Ryzen 5 5600X ...`).
 pub fn cpu() -> String {
-    let threads = std::thread::available_parallelism().map_or(0, |n| n.get());
+    let threads = horizon_threads::available_parallelism().map_or(0, |n| n.get());
     let name = if cfg!(target_os = "linux") {
         read("/proc/cpuinfo").and_then(|t| horizon_system::linux_cpu_name(&t))
     } else if cfg!(target_os = "macos") {
@@ -346,6 +432,52 @@ fn memory() -> String {
     }
 }
 
+/// `GuiGraphicsExtractor.item`'s catch category ("Item being rendered") keeps the stack being
+/// drawn. Its details are formatted only when a report is written: formatting a stack's
+/// components for every item of every frame cost more than drawing it.
+pub struct DrawnItem(Option<(ItemStack, Option<bool>)>);
+
+thread_local! {
+    /// The stack this thread is drawing and its item's own glint.
+    static DRAWN_ITEM: RefCell<Option<(ItemStack, Option<bool>)>> = const { RefCell::new(None) };
+}
+
+impl DrawnItem {
+    /// Names `stack` in reports until the guard drops, unwind included.
+    pub fn enter(stack: &ItemStack, item_glint: Option<bool>) -> Self {
+        Self(DRAWN_ITEM.replace(Some((stack.clone(), item_glint))))
+    }
+}
+
+impl Drop for DrawnItem {
+    fn drop(&mut self) {
+        DRAWN_ITEM.set(self.0.take());
+    }
+}
+
+/// The details of the stack being drawn (`ItemStack.getItem` / `getComponents` / `hasFoil`).
+pub fn drawn_item_details() -> Vec<(String, String)> {
+    DRAWN_ITEM.with(|item| {
+        let item = item.try_borrow();
+        let Some((stack, item_glint)) = item.as_ref().ok().and_then(|item| item.as_ref()) else {
+            return Vec::new();
+        };
+        // Vanilla's `DataComponentMap.toString`: `{}` when default.
+        let components = stack
+            .extra
+            .as_ref()
+            .map_or_else(|| "{}".to_owned(), |extra| format!("{extra:?}"));
+        vec![
+            ("Item Type".to_owned(), stack.item.to_string()),
+            ("Item Components".to_owned(), components),
+            (
+                "Item Foil".to_owned(),
+                stack.has_foil(*item_glint).to_string(),
+            ),
+        ]
+    })
+}
+
 /// The report's details: Horizon's and the machine's, then what the game set as it ran. A dedicated
 /// server renders nothing: it leaves out the render settings it read from options.txt.
 pub fn system_details(side: &str) -> Vec<(String, String)> {
@@ -365,7 +497,104 @@ pub fn system_details(side: &str) -> Vec<(String, String)> {
             .filter(|(k, _)| side != "server" || *k != "Render Settings")
             .map(|(k, v)| (k.to_owned(), v)),
     );
+    out.extend(drawn_item_details());
+    out.extend(mod_lines(false));
     out
+}
+
+/// The lines mods put under a report's title, `<mod id>: <text>`.
+fn mod_headers() -> Vec<String> {
+    mod_lines(true)
+        .into_iter()
+        .map(|(name, text)| format!("{name}: {text}"))
+        .collect()
+}
+
+/// How long a report waits for the mods' lines, all of them together: a line waiting on a lock the
+/// crashing thread holds must not keep the report from being written.
+const MOD_LINES_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// The mods' `Registrar::crash_header` lines (`headers`) or `crash_section` lines, in registration
+/// order, as `(<mod id>: <label>, text)`, or `(<mod id>, text)` for a header. Each is asked once,
+/// under [`contain`], on a guest-sized thread of its own: this runs inside the panic hook, where a
+/// second panic would end the process before any catch could. A line that panics, traps or misses
+/// [`MOD_LINES_WAIT`] reads `~~ERROR~~`; one that answers `None` is left out, as are the lines of
+/// the mod this thread's crash is attributed to. No mod line, no thread.
+fn mod_lines(headers: bool) -> Vec<(String, String)> {
+    let faulted = current_native_mod();
+    let lines: Vec<_> = mod_api::__private::game::mod_crash_lines()
+        .into_iter()
+        .filter(|(owner, label, _)| label.is_none() == headers && Some(*owner) != faulted)
+        .collect();
+    if lines.is_empty() {
+        return Vec::new();
+    }
+    let (send, answers) = std::sync::mpsc::channel();
+    let asked: Vec<_> = lines
+        .iter()
+        .map(|(owner, _, line)| (*owner, line.clone()))
+        .collect();
+    // A thread that doesn't start drops `send`: every line then reads as an error.
+    let _ = horizon_guest_stack::spawn("Crash report lines".into(), move || {
+        let failures = horizon_mod_runtime::dispatch_failures::dispatch_failure_counter();
+        for (owner, line) in asked {
+            let before = failures.get();
+            let answer = contain(|| {
+                let _mod = enter_native_mod(ModCall {
+                    id: owner,
+                    hook: "crash_section",
+                    part: None,
+                });
+                line.value()
+            });
+            // A wasm line that traps answers `None` through its proxy; the failed call tells.
+            if send
+                .send(answer.ok().filter(|_| failures.get() == before))
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
+    let deadline = std::time::Instant::now() + MOD_LINES_WAIT;
+    let mut waiting = true;
+    lines
+        .into_iter()
+        .filter_map(|(owner, label, _)| {
+            // After one line misses the wait, a later answer would belong to that line, not this.
+            let answer = waiting
+                .then(|| {
+                    answers
+                        .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+                        .ok()
+                })
+                .flatten();
+            waiting = answer.is_some();
+            let text = match answer {
+                Some(Some(None)) => return None,
+                Some(Some(Some(text))) => one_line(&text),
+                _ => "~~ERROR~~".to_owned(),
+            };
+            let name = match label {
+                Some(label) => format!("{owner}: {}", one_line(&label)),
+                None => owner.to_owned(),
+            };
+            Some((name, text))
+        })
+        .collect()
+}
+
+/// `text` on one line, so no mod line passes for one of the report's own: control characters
+/// become spaces, and it is cut to 4096 bytes at a character boundary.
+fn one_line(text: &str) -> String {
+    let mut end = text.len().min(4096);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end]
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
 }
 
 /// The thread's name as vanilla's reports say it: the main thread is the client's "Render thread"
@@ -396,6 +625,71 @@ pub fn on_report(hook: ReportHook) {
         .write()
         .unwrap_or_else(|e| e.into_inner())
         .push(hook);
+}
+
+type EmergencyHook = std::sync::Arc<dyn Fn() + Send + Sync>;
+static EMERGENCY_SAVE: Mutex<Option<EmergencyHook>> = Mutex::new(None);
+const SAVE_NOT_STARTED: u8 = 0;
+const SAVE_RUNNING: u8 = 1;
+const SAVE_FINISHED: u8 = 2;
+// Taking the hook must not let a second crashing worker exit before the save finishes.
+static EMERGENCY_SAVE_STATE: AtomicU8 = AtomicU8::new(SAVE_NOT_STARTED);
+
+/// Unregisters this emergency save, without removing a newer registration.
+#[must_use]
+pub struct EmergencySave(EmergencyHook);
+
+impl Drop for EmergencySave {
+    fn drop(&mut self) {
+        let mut hook = EMERGENCY_SAVE.lock().unwrap_or_else(|e| e.into_inner());
+        if hook
+            .as_ref()
+            .is_some_and(|f| std::sync::Arc::ptr_eq(f, &self.0))
+        {
+            *hook = None;
+        }
+    }
+}
+
+/// Replaces the process's emergency save. The callback must not panic and must
+/// bound its wait: it runs on the crashing worker, before the process exits.
+pub fn on_emergency_save(f: impl Fn() + Send + Sync + 'static) -> EmergencySave {
+    let hook: EmergencyHook = std::sync::Arc::new(f);
+    *EMERGENCY_SAVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(hook.clone());
+    EmergencySave(hook)
+}
+
+fn emergency_save() {
+    // Leave room for the integrated server's own 30 s save timeout.
+    emergency_save_with_timeout(Duration::from_secs(35));
+}
+
+/// Run once per process; other crashing workers wait rather than cutting the save short.
+fn emergency_save_with_timeout(timeout: Duration) {
+    if EMERGENCY_SAVE_STATE
+        .compare_exchange(
+            SAVE_NOT_STARTED,
+            SAVE_RUNNING,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        )
+        .is_err()
+    {
+        let started = Instant::now();
+        while EMERGENCY_SAVE_STATE.load(Ordering::Acquire) == SAVE_RUNNING {
+            let Some(left) = timeout.checked_sub(started.elapsed()) else {
+                break;
+            };
+            std::thread::sleep(left.min(Duration::from_millis(5)));
+        }
+        return;
+    }
+    // Never wait on the registry in a panic hook, or hold it while stopping the server.
+    let hook = EMERGENCY_SAVE.try_lock().ok().and_then(|mut h| h.take());
+    if let Some(hook) = hook {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hook()));
+    }
+    EMERGENCY_SAVE_STATE.store(SAVE_FINISHED, Ordering::Release);
 }
 
 /// Writes the report and tells where it is; the log gets the error too.
@@ -442,12 +736,30 @@ fn deliver(home: &Path, report: Report) -> Option<PathBuf> {
 /// The report for a hung server tick, written by the watchdog thread (`ServerWatchdog`): the
 /// stack is the server thread's, read from the watchdog (`horizon_threads::stack_dump`), as
 /// vanilla's report carries the server thread's stack; without it, the details say why.
+/// Vanilla's "Performance stats" category (`ServerWatchdog.run`): the random tick
+/// rate and the level stats, snapshotted by the tick loop before it hung.
 pub fn report_watchdog(
     home: &Path,
     side: &'static str,
     message: String,
     server_stack: Result<String, horizon_threads::stack_dump::NoStack>,
+    random_tick_rate: String,
+    level_stats: String,
 ) -> Option<PathBuf> {
+    deliver(
+        home,
+        watchdog_report(side, message, server_stack, random_tick_rate, level_stats),
+    )
+}
+
+/// The watchdog report before it is delivered (`report_watchdog`).
+fn watchdog_report(
+    side: &'static str,
+    message: String,
+    server_stack: Result<String, horizon_threads::stack_dump::NoStack>,
+    random_tick_rate: String,
+    level_stats: String,
+) -> Report {
     let mut details = system_details(side);
     let stack = match server_stack {
         Ok(stack) => stack_lines(&stack, false),
@@ -456,19 +768,43 @@ pub fn report_watchdog(
             String::new()
         }
     };
-    deliver(
-        home,
-        Report {
-            time: Local::now(),
-            description: "Watching Server".into(),
-            error: format!("{message} (Watching Server)"),
-            stack,
-            thread: thread_name(side),
-            side,
-            details,
-            log: crate::logging::recent_lines(),
-        },
-    )
+    details.push(("Random tick rate".into(), random_tick_rate));
+    details.push(("Level stats".into(), level_stats));
+    Report {
+        time: Local::now(),
+        headers: mod_headers(),
+        description: "Watching Server".into(),
+        error: format!("{message} (Watching Server)"),
+        stack,
+        thread: thread_name(side),
+        side,
+        details,
+        log: crate::logging::recent_lines(),
+    }
+}
+
+/// The report for a game that went over the player's RAM limit (`ram_limit`), written by the
+/// watcher thread: it says nothing about where the memory went, so it carries no stack. The player
+/// chose this limit, and the game keeps running, over its limit, until the report is written.
+pub fn report_memory_limit(home: &Path, side: &'static str, message: String) {
+    if REPORTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let report = Report {
+        time: Local::now(),
+        headers: mod_headers(),
+        description: "RAM limit reached".into(),
+        error: message,
+        stack: String::new(),
+        thread: thread_name(side),
+        side,
+        details: system_details(side),
+        log: crate::logging::recent_lines(),
+    };
+    match report.save(home) {
+        Ok(path) => eprintln!("{SAVED_LINE}{}", path.display()),
+        Err(e) => eprintln!("Horizon: could not save a crash report: {e}"),
+    }
 }
 
 fn payload_text(payload: &(dyn std::any::Any + Send)) -> String {
@@ -491,12 +827,19 @@ fn panic_message(info: &std::panic::PanicHookInfo) -> String {
 /// (`from_panic`), it starts at the frame that panicked: the hook's and the panic machinery's
 /// frames go. Paths inside the workspace lose the build machine's prefix.
 pub fn stack_lines(backtrace: &str, from_panic: bool) -> String {
+    // The workspace as it was on the machine that built this binary (it need not exist here).
+    // A report names workspace files the same way on every host, whatever
+    // separator the build machine used.
+    let manifest = env!("CARGO_MANIFEST_DIR").replace('\\', "/");
+    let root = manifest
+        .strip_suffix("crates/horizon-client-render")
+        .unwrap_or(&manifest);
     let mut frames: Vec<(String, Option<String>)> = Vec::new();
     for line in backtrace.lines() {
         let line = line.trim();
         if let Some(at) = line.strip_prefix("at ") {
             if let Some(frame) = frames.last_mut() {
-                frame.1 = Some(short_path(at));
+                frame.1 = Some(short_path(&at.replace('\\', "/"), root).to_owned());
             }
         } else if let Some((n, name)) = line.split_once(": ")
             && n.chars().all(|c| c.is_ascii_digit())
@@ -544,17 +887,14 @@ pub fn stack_lines(backtrace: &str, from_panic: bool) -> String {
 
 /// A source path without the build machine's folders: relative to the workspace, or from the
 /// crate's folder for dependencies (`winit-0.30.13/src/event_loop.rs:642:56`).
-fn short_path(path: &str) -> String {
-    // Recognize source structure rather than embedding the builder's private
-    // CARGO_MANIFEST_DIR in every distributed binary. Normalize Windows too.
-    let path = path.replace('\\', "/");
-    if let Some(i) = path.rfind("/crates/") {
-        return path[i + 1..].to_owned();
+fn short_path<'a>(path: &'a str, root: &str) -> &'a str {
+    if let Some(rest) = path.strip_prefix(root) {
+        return rest;
     }
     if let Some(i) = path.find("/registry/src/") {
         let rest = &path[i + "/registry/src/".len()..];
         if let Some((_index, krate)) = rest.split_once('/') {
-            return krate.to_owned();
+            return krate;
         }
     }
     path
@@ -564,6 +904,7 @@ fn short_path(path: &str) -> String {
 pub fn panic_report(info: &std::panic::PanicHookInfo, side: &'static str) -> Report {
     Report {
         time: Local::now(),
+        headers: mod_headers(),
         description: "Unexpected error".into(),
         error: panic_message(info),
         stack: stack_lines(
@@ -575,6 +916,16 @@ pub fn panic_report(info: &std::panic::PanicHookInfo, side: &'static str) -> Rep
         details: system_details(side),
         log: crate::logging::recent_lines(),
     }
+}
+
+/// Shared with the integrated server spawn so reporting follows its exact name.
+pub const INTEGRATED_SERVER_THREAD: &str = "Server thread";
+
+static SERVER_CRASHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the server has already delivered the fatal report.
+pub fn server_crashed() -> bool {
+    SERVER_CRASHED.load(std::sync::atomic::Ordering::Acquire)
 }
 
 /// Whether `name` is one of the shared worker pool's threads (`horizon_threads::jobs`), vanilla's
@@ -594,7 +945,7 @@ pub fn worker_panic_report(info: &std::panic::PanicHookInfo, side: &'static str)
 }
 
 /// Reports panics: on the main thread a crash report (the panic then ends the game, exit code
-/// 101); on a worker thread (`Util.onThreadException`) a crash report too, and the game ends
+/// 101); on the integrated server thread a server report relayed to the window; on a worker thread (`Util.onThreadException`) a crash report too, and the game ends
 /// with it; on other threads the error goes to the log, as vanilla's uncaught exception handler
 /// does. The default hook still prints the panic. A panic inside `contain` is only logged. A
 /// panic inside a native mod's hook names the mod and the hook.
@@ -606,10 +957,20 @@ pub fn install(home: PathBuf, side: &'static str) {
         }
         default(info);
         let main = std::thread::current().name() == Some("main");
-        if main {
+        if std::thread::current().name() == Some(INTEGRATED_SERVER_THREAD) {
+            // `MinecraftServer.runServer` saves its own `-server.txt` report before
+            // `onServerCrash` hands it to the client, which then only prints its path.
+            let report = Report {
+                description: "Exception in server tick loop".into(),
+                ..panic_report(info, "server")
+            };
+            deliver(&home, report);
+            SERVER_CRASHED.store(true, std::sync::atomic::Ordering::Release);
+        } else if main {
             deliver(&home, panic_report(info, side));
         } else if is_worker_thread(std::thread::current().name()) {
             deliver(&home, worker_panic_report(info, side));
+            emergency_save();
             // The crash ends the game, as the relayed report does on vanilla's main thread.
             std::process::exit(101);
         } else {
@@ -620,6 +981,19 @@ pub fn install(home: PathBuf, side: &'static str) {
             );
         }
     }));
+}
+
+/// Ends the game with `message` without unwinding the caller, whose values can't be dropped
+/// any more (a surface whose GPU never answers would panic again, which aborts before the world
+/// is saved). It panics on a worker thread instead: the hook (`install`) saves the report and
+/// the world, and exits with code 101. Returns only where no such hook is installed.
+pub fn end_from_worker(message: String) {
+    let worker = std::thread::Builder::new()
+        .name("horizon-worker-fatal".into())
+        .spawn(move || panic!("{message}"));
+    if let Ok(worker) = worker {
+        let _ = worker.join();
+    }
 }
 
 /// Vanilla's debug crash (`key.debug.crash` held for ten seconds): the error `main` gets back,
@@ -661,6 +1035,7 @@ pub fn report_error(
             home,
             Report {
                 time: Local::now(),
+                headers: mod_headers(),
                 description: DebugCrash::MESSAGE.into(),
                 error: DebugCrash::MESSAGE.into(),
                 stack: debug.stack.clone(),
@@ -681,6 +1056,7 @@ pub fn report_error(
         home,
         Report {
             time: Local::now(),
+            headers: mod_headers(),
             description: "Fatal error".into(),
             error: message,
             stack: String::new(),
@@ -716,236 +1092,4 @@ pub fn debug_crash_after() -> Option<std::time::Duration> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_emulated_build_names_both_architectures() {
-        // A Windows ARM64 PC playing the x64 build: its reports say so (#7513 read "x86_64").
-        assert_eq!(arch_label("x86_64", "aarch64"), "x86_64 on aarch64");
-        assert_eq!(arch_label("aarch64", "aarch64"), "aarch64");
-        assert_eq!(arch_label("x86_64", "x86_64"), "x86_64");
-        // On the machine running the tests: native builds name one architecture.
-        let label = arch_label(std::env::consts::ARCH, machine_arch());
-        assert!(label.starts_with(std::env::consts::ARCH));
-    }
-
-    #[test]
-    fn a_release_reports_its_built_in_version() {
-        // release.yml builds with HORIZON_VERSION (docs/versioning.md): `v0.2.3`, wherever it is installed.
-        if let Some(label) = horizon_core::release::nightly_label() {
-            assert_eq!(super::version(), label);
-            assert_eq!(release_tag(), horizon_core::release::nightly_version());
-            return;
-        }
-        match horizon_core::release::RELEASE {
-            Some(version) => {
-                assert_eq!(release_tag(), Some(format!("v{version}")));
-                assert_eq!(super::version(), format!("v{version}"));
-            }
-            None => assert!(release_tag().is_none() || super::version().contains("(client ")),
-        }
-    }
-
-    #[test]
-    fn a_panic_in_a_native_mods_hook_names_it() {
-        let outer = enter_native_mod(NativeModCall {
-            id: None,
-            index: 1,
-            hook: "render",
-        });
-        let inner = enter_native_mod(NativeModCall {
-            id: Some("b"),
-            index: 0,
-            hook: "tick",
-        });
-        assert!(attributed("boom".into()).ends_with("\nin native mod b, hook tick"));
-        drop(inner);
-        assert!(attributed("boom".into()).ends_with("\nin native mod #1, hook render"));
-        drop(outer);
-        assert_eq!(attributed("boom".into()), "boom");
-    }
-
-    fn report() -> Report {
-        Report {
-            time: chrono::TimeZone::with_ymd_and_hms(&Local, 2026, 10, 14, 9, 5, 7).unwrap(),
-            description: "Unexpected error".into(),
-            error: "panicked at src/game.rs:10:5:\nboom".into(),
-            stack: "horizon_client::game::frame (src/game.rs:10:5)\n".into(),
-            thread: "Render thread".into(),
-            side: "client",
-            details: vec![
-                ("Horizon Version".into(), "0.1.0".into()),
-                ("Minecraft Version".into(), "26.3".into()),
-                ("Graphics".into(), "Test GPU (Vulkan), driver 1.0".into()),
-            ],
-            log: vec!["[09:05:06] [Render thread/INFO]: load assets: 1.20s".into()],
-        }
-    }
-
-    #[test]
-    fn file_names_are_vanillas() {
-        assert_eq!(
-            file_name(&report().time, "client"),
-            "crash-2026-10-14_09.05.07-client.txt"
-        );
-    }
-
-    #[test]
-    fn the_report_reads_like_vanillas() {
-        let text = report().text();
-        let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines[0], "---- Horizon Crash Report ----");
-        assert!(lines[1].starts_with("// "));
-        assert_eq!(lines[3], "Time: 2026-10-14 09:05:07");
-        assert_eq!(lines[4], "Description: Unexpected error");
-        assert_eq!(lines[6], "panicked at src/game.rs:10:5:");
-        assert_eq!(lines[7], "boom");
-        assert_eq!(
-            lines[8],
-            "\tat horizon_client::game::frame (src/game.rs:10:5)"
-        );
-        assert!(text.contains("-- Head --\nThread: Render thread\n"));
-        assert!(text.contains(
-            "-- System Details --\nDetails:\n\tHorizon Version: 0.1.0\n\tMinecraft Version: 26.3\n\tGraphics: Test GPU (Vulkan), driver 1.0\n"
-        ));
-        assert!(text.ends_with(
-            "-- Last 1 log lines --\n[09:05:06] [Render thread/INFO]: load assets: 1.20s\n"
-        ));
-    }
-
-    #[test]
-    fn a_dedicated_servers_report_names_its_server_thread_and_no_render_settings() {
-        let unnamed = |side: &'static str| {
-            std::thread::spawn(move || thread_name(side))
-                .join()
-                .unwrap()
-        };
-        assert_eq!(unnamed("server"), "Server thread");
-        assert_eq!(unnamed("client"), "Render thread");
-        set_detail("Render Settings", "render distance 12");
-        let has = |side| {
-            system_details(side)
-                .iter()
-                .any(|(k, _)| k == "Render Settings")
-        };
-        assert!(has("client"));
-        assert!(!has("server"));
-        clear_detail("Render Settings");
-    }
-
-    #[test]
-    fn stacks_start_at_the_panicking_frame() {
-        let bt = format!(
-            "   0: horizon_client::crash::panic_report\n             at {root}/src/crash.rs:296:16\n   1: std::panicking::panic_with_hook\n             at /rustc/abc/library/std/src/panicking.rs:823:13\n   2: core::panicking::panic_fmt\n             at /rustc/abc/library/core/src/panicking.rs:80:14\n   3: horizon_client::crash::debug_crash_tick\n             at {root}/src/crash.rs:359:9\n   4: winit::dispatch\n             at /home/someone/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/winit-0.30.13/src/event_loop.rs:642:56\n   5: main\n",
-            root = env!("CARGO_MANIFEST_DIR")
-        );
-        assert_eq!(
-            stack_lines(&bt, true),
-            "horizon_client::crash::debug_crash_tick (crates/horizon-client-render/src/crash.rs:359:9)\nwinit::dispatch (winit-0.30.13/src/event_loop.rs:642:56)\nmain\n"
-        );
-    }
-
-    #[test]
-    fn contained_panics_come_back_as_errors() {
-        assert_eq!(contain(|| 7), Ok(7));
-        let error = contain(|| -> u8 { panic!("a pack's program") }).unwrap_err();
-        assert!(error.contains("a pack's program"), "{error}");
-        // Nested, and the thread is no longer inside one after.
-        let outer = contain(|| contain(|| -> u8 { panic!("inner") }));
-        assert!(outer.unwrap().unwrap_err().contains("inner"));
-        assert_eq!(CONTAINED.with(Cell::get), 0);
-    }
-
-    #[test]
-    fn the_debug_crash_is_reported_as_vanillas() {
-        let error: Box<dyn std::error::Error> = DebugCrash::new().into();
-        assert_eq!(error.to_string(), "Manually triggered debug crash");
-        let debug = error.downcast_ref::<DebugCrash>().unwrap();
-        // The stack starts where the crash was raised (DebugCrash::new, in this file).
-        let first = debug.stack.lines().next().unwrap();
-        assert!(first.contains("crash.rs"), "{}", debug.stack);
-    }
-
-    #[test]
-    fn worker_threads_are_the_streaming_pool() {
-        assert!(is_worker_thread(Some("horizon-worker-3")));
-        assert!(!is_worker_thread(Some("main")));
-        assert!(!is_worker_thread(None));
-    }
-
-    #[test]
-    fn a_panic_becomes_a_report() {
-        // A real panic through a hook, as the game's would be.
-        let caught = std::sync::Arc::new(Mutex::new(Vec::new()));
-        let sink = caught.clone();
-        let previous = std::panic::take_hook();
-        std::panic::set_hook(Box::new(move |info| {
-            if panic_message(info).contains("the test crash") {
-                sink.lock().unwrap().push(panic_report(info, "client"));
-            }
-        }));
-        let _ = std::panic::catch_unwind(|| panic!("the test crash"));
-        // The same panic inside a native mod's hook, which the hook sees before the unwind.
-        let _ = std::panic::catch_unwind(|| {
-            let _guard = enter_native_mod(NativeModCall {
-                id: Some("a"),
-                index: 0,
-                hook: "tick",
-            });
-            panic!("the test crash")
-        });
-        std::panic::set_hook(previous);
-        // A caught panic leaves the thread as it found it.
-        assert_eq!(attributed("boom".into()), "boom");
-        let mut reports = std::mem::take(&mut *caught.lock().unwrap());
-        assert_eq!(reports.len(), 2, "the hook ran for both panics");
-        let in_mod = reports.pop().unwrap();
-        assert!(
-            in_mod.error.ends_with("\nin native mod a, hook tick"),
-            "{}",
-            in_mod.error
-        );
-        let report = reports.pop().unwrap();
-        assert!(!report.error.contains("native mod"));
-        assert!(report.error.contains("the test crash"));
-        assert!(report.error.contains("crash.rs"));
-        // The first frame is the test's own code, not the panic machinery.
-        let first = report.stack.lines().next().unwrap();
-        assert!(first.contains("crash.rs"), "{}", report.stack);
-        let text = report.text();
-        assert!(text.contains("Description: Unexpected error"));
-        assert!(text.contains(&format!(
-            "\tMinecraft Version: {}\n",
-            horizon_core::VANILLA_VERSION
-        )));
-        assert!(text.contains("\tOperating System: "));
-        assert!(text.contains("\tCPU: "));
-        let home = std::env::temp_dir().join(format!("horizon-crash-save-{}", std::process::id()));
-        let path = report.save(&home).unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
-        assert!(
-            path.file_name()
-                .unwrap()
-                .to_str()
-                .unwrap()
-                .ends_with("-client.txt")
-        );
-        let _ = std::fs::remove_dir_all(&home);
-    }
-    #[test]
-    fn source_paths_hide_windows_build_accounts_without_a_baked_in_home() {
-        assert_eq!(
-            short_path(r"C:\Users\builder\Documents\project\crates\horizon-client\src\game.rs:1:2"),
-            "crates/horizon-client/src/game.rs:1:2"
-        );
-        assert_eq!(
-            short_path(r"C:\Users\builder\.cargo\registry\src\index\winit-0.30.13\src\lib.rs:3:4"),
-            "winit-0.30.13/src/lib.rs:3:4"
-        );
-        assert_eq!(
-            short_path("/horizon/crates/horizon-client/src/game.rs:1:2"),
-            "crates/horizon-client/src/game.rs:1:2"
-        );
-    }
-}
+mod tests;

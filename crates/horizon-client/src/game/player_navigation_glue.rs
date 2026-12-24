@@ -286,7 +286,7 @@ impl Game<'_> {
             | "top" => {
                 // A server command the player cannot run leaves the name to
                 // the local navigator.
-                let tree = super::chat::chat_tree(&self.remote, &self.mods);
+                let tree = super::chat::chat_tree(&self.remote);
                 tree.find(name).is_none_or(|node| {
                     tree.nodes[node].permission > self.ui.registries.permission
                 })
@@ -323,17 +323,6 @@ impl Game<'_> {
         if self.lan_acting.is_some() {
             return false;
         }
-        let mut names = Vec::new();
-        self.native_commands(&mut names);
-        if names.iter().any(|n| *n == name) {
-            return true;
-        }
-        #[cfg(feature = "mods")]
-        {
-            if self.mods.mods.has_command(name) {
-                return true;
-            }
-        }
-        false
+        self.native_command_names().iter().any(|n| n == name)
     }
 }

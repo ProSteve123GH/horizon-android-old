@@ -151,7 +151,7 @@ pub(crate) fn modifier_id(uuid: u128, name: &str) -> String {
     }
 }
 
-pub(super) fn modifier_uuid(id: &str) -> u128 {
+pub(crate) fn modifier_uuid(id: &str) -> u128 {
     if let Some((uuid, _)) = MODIFIER_IDS.iter().find(|(_, name)| *name == id) {
         return *uuid;
     }
@@ -391,8 +391,11 @@ mod tests {
                 Slot::read(&mut r).unwrap_or_else(|e| panic!("{label}: {e}"))
             };
             assert_eq!(r.remaining(), 0, "{label}");
-            let expected = Slot::read(&mut Reader::new(&pinned))
-                .unwrap_or_else(|e| panic!("{label} pinned: {e}"));
+            let expected = {
+                let _up = ids::renumbering(ServerVersion::V26_3.ids().unwrap(), Way::Up);
+                Slot::read(&mut Reader::new(&pinned))
+                    .unwrap_or_else(|e| panic!("{label} pinned: {e}"))
+            };
             assert_eq!(canonical(stack.clone()), canonical(expected), "{label}");
             let mut w = Writer::new();
             {

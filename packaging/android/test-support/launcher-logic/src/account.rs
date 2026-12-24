@@ -42,8 +42,16 @@ const NO_PROFILE: &str =
 const OTHER_PROFILE: &str =
     "The Microsoft account now has another Minecraft profile. Sign in again.";
 const SIGN_IN_AGAIN: &str = "Your Microsoft sign-in expired. Sign in again.";
-/// The Minecraft token is renewed when it has less than this left.
+/// The Minecraft token is renewed when it has less than this left: the game uses it for the
+/// whole session, so Play renews one with less.
 const RENEW_BEFORE: u64 = 3600;
+/// The launcher renews a token in the background once it has less than this left, so that
+/// Play seldom has to (`session::renew_ahead`).
+pub const RENEW_AHEAD: u64 = 6 * 3600;
+/// How long the services' "owns the game" answer lets Play start without asking them again.
+/// The launcher asks again in the background once the game runs; a "no" then blocks the next
+/// Play, never the running game.
+const OWNERSHIP_TRUSTED: u64 = 24 * 3600;
 
 /// The configured Azure app, if any: the run-time variable wins over the build-time one, and an
 /// empty value means none.
@@ -135,83 +143,304 @@ fn builder() -> ureq::AgentBuilder {
         .user_agent(&format!("horizon-launcher/{}", crate::backend::VERSION))
 }
 
-/// A request to `url`: the launcher's user agent, a 20 s timeout, and the player's proxy when one
-/// is set (`proxy`), since a sign-in has to get out the way downloads do.
-pub(crate) fn request_to(method: &str, url: &str) -> ureq::Request {
-    crate::proxy::agent(
-        ureq::AgentBuilder::new()
-            .timeout(Duration::from_secs(20))
-            .user_agent(&format!("horizon-launcher/{}", crate::backend::VERSION)),
-        url,
-    )
-    .build()
-    .request(method, url)
+/// A sign-in request and what its agent was built with: whether it goes through the player's
+/// proxy, and the last lookup its resolver made. A failure is diagnosed from those, so from the
+/// addresses the request tried, with no second lookup.
+struct Request {
+    inner: ureq::Request,
+    proxied: bool,
+    resolved: Resolved,
 }
 
-/// One request's result: the status and the JSON body (empty when there is none). Transport
-/// errors name the service, never the URL's query or the request.
-fn transient_network(kind: ureq::ErrorKind) -> bool {
-    matches!(
-        kind,
-        ureq::ErrorKind::Dns
-            | ureq::ErrorKind::ConnectionFailed
-            | ureq::ErrorKind::Io
-            | ureq::ErrorKind::ProxyConnect
-    )
-}
-fn contact_error(service: &str, kind: ureq::ErrorKind) -> String {
-    // Only a category is shown. Raw errors can contain URLs or request details.
-    format!("Could not reach {service} ({kind:?}). Check your internet connection.")
-}
-fn send_response(
-    request: ureq::Request,
-    body: Option<&Body<'_>>,
-) -> Result<ureq::Response, ureq::ErrorKind> {
-    // The legacy launcher endpoint has an immediate login_with_xbox fallback.
-    let retry_http = !request.url().ends_with("/launcher/login");
-    for attempt in 0..3u64 {
-        let request = request.clone();
-        let result = match body {
-            None => request.call(),
-            Some(Body::Form(fields)) => request.send_form(fields),
-            Some(Body::Json(value)) => request.set("Accept", "application/json").send_json(value),
-        };
-        match result {
-            Ok(r) => return Ok(r),
-            Err(ureq::Error::Status(status, r)) => {
-                let delay = r
-                    .header("Retry-After")
-                    .and_then(|h| h.parse::<u64>().ok())
-                    .unwrap_or(1 << attempt);
-                if retry_http
-                    && attempt < 2
-                    && (status == 429 || (500..600).contains(&status))
-                    && delay <= 30
-                {
-                    std::thread::sleep(Duration::from_secs(delay.max(1)));
-                    continue;
-                }
-                return Ok(r);
-            }
-            Err(ureq::Error::Transport(e)) => {
-                if attempt < 2 && transient_network(e.kind()) {
-                    std::thread::sleep(Duration::from_secs(1 << attempt));
-                    continue;
-                }
-                return Err(e.kind());
-            }
+/// A request's last lookup: the host name it was for and the addresses it returned. None after a
+/// lookup failed, so a redirect's failed lookup leaves nothing of the one before it.
+type Resolved = std::sync::Arc<Mutex<Option<(String, Vec<std::net::IpAddr>)>>>;
+
+impl Request {
+    fn set(self, header: &str, value: &str) -> Self {
+        Self {
+            inner: self.inner.set(header, value),
+            ..self
         }
     }
-    unreachable!("bounded attempts always return")
 }
-fn send(request: ureq::Request, body: Option<Body>, service: &str) -> Result<(u16, Value), String> {
-    let response =
-        send_response(request, body.as_ref()).map_err(|kind| contact_error(service, kind))?;
+
+/// A resolver that keeps its last lookup.
+struct Recording<R>(R, Resolved);
+
+impl<R: ureq::Resolver> ureq::Resolver for Recording<R> {
+    fn resolve(&self, netloc: &str) -> std::io::Result<Vec<SocketAddr>> {
+        let result = self.0.resolve(netloc);
+        // `netloc` is `host:port`, as ureq asks for it.
+        let host = netloc.rsplit_once(':').map_or(netloc, |(host, _)| host);
+        *self.1.lock().unwrap_or_else(|e| e.into_inner()) = result
+            .as_ref()
+            .ok()
+            .map(|addrs| (host.to_owned(), addrs.iter().map(SocketAddr::ip).collect()));
+        result
+    }
+}
+
+/// A request to `url`: the launcher's user agent, a 20 s timeout, and the player's proxy when one
+/// is set (`proxy`), since a sign-in has to get out the way downloads do.
+pub(crate) fn request_to(method: &str, url: &str) -> Request {
+    request_through(Interleaved(System), crate::proxy::for_url(url), method, url)
+}
+
+/// `request_to` with its resolver and proxy given. The proxy is decided here, once: a setting
+/// changed later doesn't change what this request's failure means.
+fn request_through(
+    resolver: impl ureq::Resolver + 'static,
+    proxy: Option<ureq::Proxy>,
+    method: &str,
+    url: &str,
+) -> Request {
+    let resolved = Resolved::default();
+    let proxied = proxy.is_some();
+    let mut agent = builder().resolver(Recording(resolver, resolved.clone()));
+    if let Some(proxy) = proxy {
+        agent = agent.proxy(proxy);
+    }
+    agent = crate::proxy::tls_config(agent);
+    Request {
+        inner: agent.build().request(method, url),
+        proxied,
+        resolved,
+    }
+}
+
+/// One request attempt: HTTP status answers (including 429/5xx) come back as a response,
+/// transport failures as their error, for the caller to report or retry as it sees fit.
+fn send_response(
+    request: &ureq::Request,
+    body: Option<&Body<'_>>,
+) -> Result<ureq::Response, ureq::Transport> {
+    let request = request.clone();
+    let result = match body {
+        None => request.call(),
+        Some(Body::Form(fields)) => request.send_form(fields),
+        Some(Body::Json(value)) => request.set("Accept", "application/json").send_json(value),
+    };
+    match result {
+        Ok(r) => Ok(r),
+        Err(ureq::Error::Status(_, r)) => Ok(r),
+        Err(ureq::Error::Transport(e)) => Err(e),
+    }
+}
+
+fn send(request: Request, body: Option<Body>, service: &str) -> Result<(u16, Value), String> {
+    send_logging_to(&mut log(), request, body, service)
+}
+
+/// The launcher's log: stderr, written fallibly (`eprintln!` panics when stderr is closed). Tests
+/// get a sink: libtest captures `eprint!`, not writes to `io::stderr()`, which would split its
+/// own lines.
+fn log() -> impl std::io::Write {
+    #[cfg(test)]
+    return std::io::sink();
+    #[cfg(not(test))]
+    return std::io::stderr();
+}
+
+/// One line in the launcher's log; a failed write is ignored.
+fn log_line(line: std::fmt::Arguments) {
+    use std::io::Write as _;
+    let _ = writeln!(log(), "{line}");
+}
+
+/// `send`, with the transport error's log line going to `log`. A failed write is ignored: the
+/// player still needs the card.
+fn send_logging_to(
+    log: &mut dyn std::io::Write,
+    request: Request,
+    body: Option<Body>,
+    service: &str,
+) -> Result<(u16, Value), String> {
+    let Request {
+        inner: request,
+        proxied,
+        resolved,
+    } = request;
+    // The service's own host, for the card; the URL itself is never shown or logged.
+    let host = request.request_url().ok().map(|u| u.host().to_owned());
+    let response = match send_response(&request, body.as_ref()) {
+        Ok(r) => r,
+        Err(e) => {
+            let (mut shown, mut logged) = transport_failure(service, &e);
+            let resolved = resolved.lock().unwrap_or_else(|e| e.into_inner()).take();
+            // Through a proxy, the addresses are the proxy's and the hosts file isn't consulted;
+            // after a redirect, the last lookup was for another host.
+            let here = |h: &String| {
+                resolved
+                    .as_ref()
+                    .is_some_and(|(looked_up, addrs)| looked_up == h && points_here(addrs))
+            };
+            if let Some(host) = host.filter(|h| !proxied && maybe_hosts_file(&e, h) && here(h)) {
+                shown = hosts_file_card(service, &host);
+                logged += "; loopback";
+            }
+            let _ = writeln!(log, "Horizon: {logged}");
+            return Err(shown);
+        }
+    };
     let status = response.status();
-    let text = response
-        .into_string()
-        .map_err(|_| format!("Could not read the {service} response. Try again."))?;
+    let text = response.into_string().unwrap_or_default();
     Ok((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
+}
+
+/// Whether a failure to reach `host` may come from the hosts file sending it to this computer: a
+/// DNS or connect failure for a host name (an address doesn't go through the hosts file).
+/// Blockers of telemetry often add such lines for Xbox Live hosts.
+fn maybe_hosts_file(e: &ureq::Transport, host: &str) -> bool {
+    matches!(
+        e.kind(),
+        ureq::ErrorKind::Dns | ureq::ErrorKind::ConnectionFailed
+    ) && host
+        .trim_matches(['[', ']'])
+        .parse::<std::net::IpAddr>()
+        .is_err()
+}
+
+/// Whether every address is this computer (`127.0.0.0/8`, `::1`) or none (`0.0.0.0`, `::`), the
+/// IPv4 ones in their IPv6-mapped form (`::ffff:127.0.0.1`) too.
+fn points_here(addrs: &[std::net::IpAddr]) -> bool {
+    !addrs.is_empty()
+        && addrs
+            .iter()
+            .map(|a| a.to_canonical())
+            .all(|a| a.is_loopback() || a.is_unspecified())
+}
+
+/// The card for a service host that resolved to this computer: what was seen and where to look.
+/// A VPN or a DNS blocker can answer so too, so nothing tells the player to remove lines.
+fn hosts_file_card(service: &str, host: &str) -> String {
+    let file = if cfg!(windows) {
+        r"C:\Windows\System32\drivers\etc\hosts"
+    } else {
+        "/etc/hosts"
+    };
+    format!(
+        "Could not reach {service}: {host} resolves to this computer. Check the hosts file \
+         ({file}) and any DNS blocker or VPN."
+    )
+}
+
+/// A request that got no answer: what the card says (the kind of failure in a few words) and what
+/// the log says. The log has fixed names only, never a dependency's text: ureq's messages and the
+/// causes' `Display` can quote header bytes, a proxy setting's query or a certificate's URI names,
+/// and `Transport`'s own `Display` starts with the URL.
+fn transport_failure(service: &str, e: &ureq::Transport) -> (String, String) {
+    let causes = causes(e);
+    let shown = match reason(e.kind(), e.message(), &causes) {
+        Some(why) => format!("Could not reach {service}: {why}. Check your internet connection."),
+        None => format!("Could not reach {service}. Check your internet connection."),
+    };
+    let mut logged = format!("could not reach {service}: {:?}", e.kind());
+    for cause in causes {
+        if let Some(io) = cause.downcast_ref::<std::io::Error>() {
+            logged += &format!("; io={:?}", io.kind());
+            if let Some(code) = io.raw_os_error() {
+                logged += &format!(" os={code}");
+            }
+        } else if let Some(tls) = cause.downcast_ref::<ureq::rustls::Error>() {
+            logged += &format!("; tls={}", tls_name(tls));
+        } else if let Some(inner) = cause.downcast_ref::<ureq::Error>() {
+            logged += &format!("; ureq={:?}", inner.kind());
+        }
+        // Anything else is left out: an io::Error made from a message wraps that text.
+    }
+    (shown, logged)
+}
+
+/// A fixed name for a TLS error: rustls's `Display` can include the certificate's names.
+fn tls_name(e: &ureq::rustls::Error) -> &'static str {
+    use ureq::rustls::{CertificateError as Cert, Error as Tls};
+    match e {
+        Tls::InvalidCertificate(cert) => match cert {
+            Cert::UnknownIssuer => "UnknownIssuer",
+            Cert::Expired | Cert::ExpiredContext { .. } => "Expired",
+            Cert::NotValidYet | Cert::NotValidYetContext { .. } => "NotValidYet",
+            Cert::NotValidForName | Cert::NotValidForNameContext { .. } => "NotValidForName",
+            Cert::Revoked => "Revoked",
+            Cert::BadSignature => "BadSignature",
+            _ => "InvalidCertificate",
+        },
+        Tls::InvalidMessage(_) => "InvalidMessage",
+        Tls::AlertReceived(_) => "AlertReceived",
+        Tls::PeerIncompatible(_) => "PeerIncompatible",
+        Tls::PeerMisbehaved(_) => "PeerMisbehaved",
+        Tls::DecryptError => "DecryptError",
+        _ => "other",
+    }
+}
+
+/// The error's causes, outermost first. `io::Error::source` skips the error it wraps (rustls's
+/// handshake errors come wrapped), so this steps into it.
+fn causes(e: &ureq::Transport) -> Vec<&(dyn std::error::Error + 'static)> {
+    let mut out = Vec::new();
+    let mut next = std::error::Error::source(e);
+    while let Some(cause) = next {
+        out.push(cause);
+        next = match cause.downcast_ref::<std::io::Error>() {
+            Some(io) => io.get_ref().map(|inner| inner as _),
+            None => cause.source(),
+        };
+    }
+    out
+}
+
+/// Why a request got no answer, for the player; None keeps the plain sentence.
+fn reason(
+    kind: ureq::ErrorKind,
+    message: Option<&str>,
+    causes: &[&(dyn std::error::Error + 'static)],
+) -> Option<&'static str> {
+    use std::io::ErrorKind as Io;
+    use ureq::rustls::{CertificateError as Cert, Error as Tls};
+    use ureq::ErrorKind as K;
+    let tls = causes.iter().find_map(|c| c.downcast_ref::<Tls>());
+    let io = causes
+        .iter()
+        .find_map(|c| c.downcast_ref::<std::io::Error>())
+        .map(std::io::Error::kind);
+    // ureq's message for a failed handshake: the TCP connection was made.
+    let handshake = message == Some("tls connection init failed");
+    Some(match (kind, tls, io) {
+        (_, Some(Tls::InvalidCertificate(Cert::UnknownIssuer)), _) => {
+            "the secure connection was refused (certificate not trusted)"
+        }
+        (
+            _,
+            Some(Tls::InvalidCertificate(
+                Cert::Expired
+                | Cert::ExpiredContext { .. }
+                | Cert::NotValidYet
+                | Cert::NotValidYetContext { .. },
+            )),
+            _,
+        ) => "the secure connection was refused (certificate out of date; check your clock)",
+        (_, Some(_), _) => "the secure connection failed",
+        (K::Dns, _, _) => "the server's address could not be found (DNS)",
+        (K::ProxyConnect, _, _) => "the proxy could not connect",
+        (K::ProxyUnauthorized, _, _) => {
+            "the proxy requires authentication or rejected its credentials"
+        }
+        (K::InvalidProxyUrl, _, _) => "the proxy setting is not valid",
+        (K::ConnectionFailed | K::Io, _, Some(Io::TimedOut | Io::WouldBlock)) => {
+            "the connection timed out"
+        }
+        (K::ConnectionFailed, _, _) if handshake => "the secure connection was cut off",
+        (K::ConnectionFailed | K::Io, _, Some(Io::ConnectionRefused)) => {
+            "the connection was refused"
+        }
+        (K::ConnectionFailed | K::Io, _, Some(Io::ConnectionReset)) => "the connection was reset",
+        // ureq's error for a peer that closes before answering.
+        (K::ConnectionFailed | K::Io, _, Some(Io::ConnectionAborted)) => {
+            "the connection closed unexpectedly"
+        }
+        (K::ConnectionFailed, _, _) => "the connection failed",
+        _ => return None,
+    })
 }
 
 enum Body<'a> {
@@ -301,7 +530,12 @@ pub enum Poll {
     Pending,
     /// The server asked to poll less often: wait 5 s more.
     SlowDown,
-    Retry(u64),
+    /// No answer: the player may still be in the browser, so the wait goes on, less often
+    /// (RFC 8628 §3.5). The text is the card if the code runs out.
+    Unreachable(String),
+    /// The service was busy (429, 5xx, with or without an OAuth `error`): wait longer, as for
+    /// `Unreachable`, but an expiry after it still says the code expired.
+    Busy,
     Done(MsTokens),
 }
 
@@ -314,10 +548,10 @@ pub fn device_code(ep: &Endpoints, client_id: &str) -> Result<DeviceCode, String
         fields.push(("response_type", "device_code"));
     }
     let response = send_response(
-        request_to("POST", &microsoft_endpoint(ep, client_id, false)),
+        &request_to("POST", &microsoft_endpoint(ep, client_id, false)),
         Some(&Body::Form(fields)),
     )
-    .map_err(|kind| contact_error("Microsoft", kind))?;
+    .map_err(|e| transport_failure("Microsoft", &e).0)?;
     let status = response.status();
     if status == 429 || (500..600).contains(&status) {
         return Err(format!(
@@ -369,44 +603,32 @@ fn oauth_error(v: &Value) -> String {
         Some("invalid_client" | "unauthorized_client") => {
             "Microsoft refused this launcher's app registration (client ID).".into()
         }
-        Some(other) => format!("Microsoft sign-in failed ({other})."),
-        None => "Microsoft sign-in failed.".into(),
+        // Any other code is the server's text: it reaches neither the card nor the log.
+        Some(_) | None => "Microsoft sign-in failed.".into(),
     }
 }
 
 /// One poll of the token endpoint while the player signs in.
 pub fn poll(ep: &Endpoints, client_id: &str, code: &DeviceCode) -> Result<Poll, String> {
-    let body = Body::Form(vec![
-        ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
-        ("client_id", client_id),
-        ("device_code", &code.device_code),
-    ]);
-    let response = match send_response(
+    let sent = send(
         request_to("POST", &microsoft_endpoint(ep, client_id, true)).set("Cookie", &code.cookies),
-        Some(&body),
-    ) {
-        Ok(response) => response,
-        Err(kind) if transient_network(kind) => return Ok(Poll::Retry(0)),
-        Err(kind) => return Err(contact_error("Microsoft", kind)),
-    };
-    let status = response.status();
-    if status == 429 || (500..600).contains(&status) {
-        return Ok(Poll::Retry(
-            response
-                .header("Retry-After")
-                .and_then(|h| h.parse().ok())
-                .unwrap_or(0),
-        ));
-    }
-    let v: Value = match response.into_json() {
-        Ok(value) => value,
-        Err(_) => {
-            return Err("Microsoft returned an unreadable sign-in response. Try again.".into());
-        }
+        Some(Body::Form(vec![
+            ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+            ("client_id", client_id),
+            ("device_code", &code.device_code),
+        ])),
+        "Microsoft",
+    );
+    let (status, v) = match sent {
+        Ok(answer) => answer,
+        Err(unreachable) => return Ok(Poll::Unreachable(unreachable)),
     };
     match v.get("error").and_then(Value::as_str) {
         Some("authorization_pending") => return Ok(Poll::Pending),
         Some("slow_down") => return Ok(Poll::SlowDown),
+        // Microsoft's busy answers usually carry an `error` (temporarily_unavailable,
+        // server_error); real OAuth refusals come back as 400/401.
+        _ if status == 429 || status >= 500 => return Ok(Poll::Busy),
         _ => {}
     }
     ms_tokens(status, &v).map(|mut tokens| {
@@ -438,7 +660,12 @@ pub fn wait_for_sign_in(
     code: &DeviceCode,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<MsTokens, String> {
-    let mut interval = code.interval;
+    // The interval Microsoft asked for, raised by slow_down; failed polls back off from it and a
+    // pending answer returns to it, so a sign-in finished in the browser is noticed soon.
+    let mut base = code.interval;
+    let mut interval = base;
+    // The last poll's failure, shown instead of "expired" when the code runs out after it.
+    let mut failed = None;
     loop {
         let until = std::time::Instant::now() + Duration::from_secs(interval);
         while std::time::Instant::now() < until {
@@ -451,17 +678,25 @@ pub fn wait_for_sign_in(
             std::thread::sleep(Duration::from_millis(100));
         }
         if now() > code.expires_at {
-            return Err("The sign-in code expired. Start again.".into());
+            return Err(failed.unwrap_or_else(|| "The sign-in code expired. Start again.".into()));
         }
         match poll(ep, client_id, code)? {
-            Poll::Pending => {}
-            Poll::SlowDown => interval = interval.saturating_add(5),
-            Poll::Retry(after) => {
-                interval = interval
-                    .saturating_mul(2)
-                    .min(60)
-                    .max(after)
-                    .min(code.expires_at.saturating_sub(now()).max(1))
+            Poll::Pending => {
+                failed = None;
+                interval = base;
+            }
+            Poll::SlowDown => {
+                failed = None;
+                base = (base + 5).min(60);
+                interval = base;
+            }
+            Poll::Unreachable(why) => {
+                failed = Some(why);
+                interval = (interval * 2).min(60);
+            }
+            Poll::Busy => {
+                failed = None;
+                interval = (interval * 2).min(60);
             }
             Poll::Done(tokens) => return Ok(tokens),
         }
@@ -489,12 +724,29 @@ fn refresh_ms(ep: &Endpoints, client_id: &str, refresh: &str) -> Result<MsTokens
 
 /// The XSTS `XErr` codes, as the official launcher explains them.
 fn xsts_error(code: u64) -> String {
+    let code_str = code.to_string();
+    let args = [("code", code_str.as_str())];
     match code {
-        2148916233 => "This Microsoft account has no Xbox profile yet. Sign in once at xbox.com to create one, then try again.".into(),
-        2148916235 => "Xbox Live is not available in your country or region.".into(),
-        2148916236 | 2148916237 => "This account needs adult verification on xbox.com before it can play.".into(),
-        2148916238 => "This is a child account: an adult has to add it to a Microsoft family first.".into(),
-        other => format!("Xbox Live refused the sign-in (error {other})."),
+        2148916233 => crate::i18n::trf(
+            "This Microsoft account has no Xbox profile yet (error {code}). Sign in once at xbox.com to create one, then try again.",
+            &args,
+        ),
+        2148916235 => crate::i18n::trf(
+            "Xbox Live is not available in your country or region (error {code}).",
+            &args,
+        ),
+        2148916236 | 2148916237 => crate::i18n::trf(
+            "This account needs adult verification on xbox.com before it can play (error {code}).",
+            &args,
+        ),
+        2148916238 => crate::i18n::trf(
+            "This is a child account (error {code}): an adult needs to add this account to a Microsoft family in Microsoft family settings ({url}).",
+            &[
+                ("code", code_str.as_str()),
+                ("url", horizon_addresses::MICROSOFT_FAMILY),
+            ],
+        ),
+        _ => crate::i18n::trf("Xbox Live refused the sign-in (error {code}).", &args),
     }
 }
 
@@ -538,6 +790,7 @@ fn minecraft_login(
         "Xbox Live",
     )?;
     if let Some(code) = xsts.get("XErr").and_then(Value::as_u64) {
+        log_line(format_args!("Horizon: XSTS refused sign-in: XErr={code}"));
         return Err(xsts_error(code));
     }
     let claims = xsts.pointer("/DisplayClaims/xui/0");
@@ -598,12 +851,32 @@ fn minecraft_token(ep: &Endpoints, xtoken: &str) -> Result<(String, u64), String
     }
 }
 
-fn bearer(request: ureq::Request, token: &str) -> ureq::Request {
+fn bearer(request: Request, token: &str) -> Request {
     request.set("Authorization", &format!("Bearer {token}"))
 }
 
+enum ServiceError {
+    Unauthorized,
+    Other(String),
+}
+
+impl ServiceError {
+    fn into_message(self, unauthorized_msg: &str) -> String {
+        match self {
+            Self::Unauthorized => unauthorized_msg.into(),
+            Self::Other(msg) => msg,
+        }
+    }
+}
+
+impl From<String> for ServiceError {
+    fn from(msg: String) -> Self {
+        Self::Other(msg)
+    }
+}
+
 /// Whether the account owns Minecraft: Java Edition (Game Pass included).
-fn owns_game(ep: &Endpoints, token: &str) -> Result<bool, String> {
+fn owns_game(ep: &Endpoints, token: &str) -> Result<bool, ServiceError> {
     let (status, v) = send(
         bearer(
             request_to("GET", &format!("{}/entitlements/mcstore", ep.minecraft)),
@@ -612,8 +885,13 @@ fn owns_game(ep: &Endpoints, token: &str) -> Result<bool, String> {
         None,
         "the Minecraft services",
     )?;
+    if status == 401 {
+        return Err(ServiceError::Unauthorized);
+    }
     if status != 200 {
-        return Err("Could not check which games this account owns.".into());
+        return Err(ServiceError::Other(
+            "Could not check which games this account owns.".into(),
+        ));
     }
     Ok(v.get("items")
         .and_then(Value::as_array)
@@ -660,7 +938,7 @@ impl Account {
 }
 
 /// The profile; none when the account has none (it doesn't own the game, or never made one).
-fn profile(ep: &Endpoints, token: &str) -> Result<Option<Account>, String> {
+fn profile(ep: &Endpoints, token: &str) -> Result<Option<Account>, ServiceError> {
     let (status, v) = send(
         bearer(
             request_to("GET", &format!("{}/minecraft/profile", ep.minecraft)),
@@ -669,11 +947,16 @@ fn profile(ep: &Endpoints, token: &str) -> Result<Option<Account>, String> {
         None,
         "the Minecraft services",
     )?;
+    if status == 401 {
+        return Err(ServiceError::Unauthorized);
+    }
     if status == 404 {
         return Ok(None);
     }
     let (Some(uuid), Some(name)) = (str_field(&v, "id"), str_field(&v, "name")) else {
-        return Err("Could not read the Minecraft profile.".into());
+        return Err(ServiceError::Other(
+            "Could not read the Minecraft profile.".into(),
+        ));
     };
     let active = |key: &str| {
         v.get(key)
@@ -717,6 +1000,10 @@ pub struct Secrets {
     /// existed passed the same check at sign-in, which refuses everyone else.
     #[serde(default = "owned_at_sign_in")]
     owns: bool,
+    /// When the services last answered [`Self::owns`] (Unix seconds; 0: not known, as for
+    /// accounts saved before it existed, which are asked at their next Play).
+    #[serde(default)]
+    owns_checked_at: u64,
 }
 fn owned_at_sign_in() -> bool {
     true
@@ -739,11 +1026,15 @@ pub fn finish_sign_in_with_progress(
 ) -> Result<(Account, Secrets), String> {
     let mc = minecraft_login(ep, &ms.access, ms.legacy, progress)?;
     progress(session::Phase::Ownership);
-    if !owns_game(ep, &mc.token)? {
+    if !owns_game(ep, &mc.token)
+        .map_err(|e| e.into_message("Could not check which games this account owns."))?
+    {
         return Err(DOES_NOT_OWN.into());
     }
     progress(session::Phase::Profile);
-    let account = profile(ep, &mc.token)?.ok_or(NO_PROFILE)?;
+    let account = profile(ep, &mc.token)
+        .map_err(|e| e.into_message("Could not read the Minecraft profile."))?
+        .ok_or(NO_PROFILE)?;
     Ok((account, Secrets::new(ms.refresh, mc)))
 }
 
@@ -754,6 +1045,8 @@ impl Secrets {
     pub(crate) fn game_token(&self) -> &str {
         &self.minecraft_token
     }
+
+    /// A sign-in that just passed the ownership check.
     fn new(refresh_token: String, mc: Minecraft) -> Self {
         Self {
             provider: Provider::Microsoft,
@@ -763,7 +1056,24 @@ impl Secrets {
             minecraft_expires_at: mc.expires_at,
             xuid: mc.xuid,
             owns: true,
+            owns_checked_at: now(),
         }
+    }
+
+    /// Whether Play may start on what is kept, without asking the services, at `now`: a token
+    /// that needs no renewal and an "owns the game" answer younger than [`OWNERSHIP_TRUSTED`].
+    fn trusted_at(&self, now: u64) -> bool {
+        self.owns
+            && !self.sign_in_required
+            && !self.token_due(now)
+            && now
+                .checked_sub(self.owns_checked_at)
+                .is_some_and(|age| age < OWNERSHIP_TRUSTED)
+    }
+
+    /// Whether the Minecraft token has less than Play's margin left at `now`.
+    fn token_due(&self, now: u64) -> bool {
+        self.minecraft_expires_at <= now + RENEW_BEFORE
     }
 }
 
@@ -771,16 +1081,68 @@ impl Secrets {
 enum Check {
     /// It owns the game: its profile as it is now (the name may have changed) and its tokens.
     Owns(Account, Secrets),
+    /// Not asked: it owned the game at a recent check and its token needs no renewal
+    /// ([`Secrets::trusted_at`]). The profile is the one kept.
+    Trusted(Account, Secrets),
     /// The services said it doesn't own the game (or has no profile any more).
     DoesNot(Secrets),
     /// No answer (no network, a sign-in that can't be renewed): the last answer stands.
     NoAnswer(String, Secrets),
 }
 
-/// Asks whether `account` owns the game, with a Minecraft token renewed through the refresh token
-/// first when it has less than an hour left. The secrets come back renewed whatever the answer.
+/// The owner gate's check of `account` at Play: its kept answer when that is recent and its token
+/// needs no renewal, else [`check_with`]'s.
 fn check(ep: &Endpoints, client_id: Option<&str>, account: &Account, secrets: Secrets) -> Check {
+    if secrets.trusted_at(now()) {
+        return Check::Trusted(account.clone(), secrets);
+    }
     check_with(ep, client_id, account, secrets, false, &|_| {})
+}
+
+/// Renews the Minecraft token through the refresh token, keeping the ownership answer and when
+/// it was asked ([`Secrets::owns_checked_at`]): a renewal alone does not stale the answer.
+fn renew_secrets(
+    ep: &Endpoints,
+    client_id: Option<&str>,
+    secrets: &mut Secrets,
+    progress: &dyn Fn(session::Phase),
+) -> Result<(), String> {
+    progress(session::Phase::Microsoft);
+    let renewed = client_id
+        .ok_or_else(|| NOT_CONFIGURED.to_string())
+        .and_then(|id| refresh_ms(ep, id, &secrets.refresh_token));
+    let ms = match renewed {
+        Ok(ms) => ms,
+        Err(e) => {
+            secrets.sign_in_required = e == SIGN_IN_AGAIN;
+            return Err(e);
+        }
+    };
+    // Microsoft can rotate its refresh credential even if a later service fails.
+    secrets.refresh_token = ms.refresh;
+    let mc = minecraft_login(ep, &ms.access, ms.legacy, progress)?;
+    *secrets = Secrets {
+        owns: secrets.owns,
+        owns_checked_at: secrets.owns_checked_at,
+        ..Secrets::new(secrets.refresh_token.clone(), mc)
+    };
+    Ok(())
+}
+
+fn check_ownership_and_profile(
+    ep: &Endpoints,
+    token: &str,
+    progress: &dyn Fn(session::Phase),
+) -> Result<(Option<Account>, &'static str), ServiceError> {
+    progress(session::Phase::Ownership);
+    if !owns_game(ep, token)? {
+        return Ok((None, "Could not check which games this account owns."));
+    }
+    progress(session::Phase::Profile);
+    match profile(ep, token) {
+        Ok(p) => Ok((p, "")),
+        Err(e) => Err(e),
+    }
 }
 
 fn check_with(
@@ -809,58 +1171,43 @@ fn check_with(
             }
         };
     }
-    if secrets.sign_in_required {
-        return Check::NoAnswer(SIGN_IN_AGAIN.into(), secrets);
-    }
+    let mut refreshed = false;
     if force || secrets.minecraft_expires_at <= now() + RENEW_BEFORE {
-        progress(session::Phase::Microsoft);
-        let renewed = client_id
-            .ok_or_else(|| NOT_CONFIGURED.to_string())
-            .and_then(|id| refresh_ms(ep, id, &secrets.refresh_token));
-        let ms = match renewed {
-            Ok(ms) => ms,
-            Err(e) => {
-                secrets.sign_in_required = e == SIGN_IN_AGAIN;
-                return Check::NoAnswer(e, secrets);
-            }
-        };
-        // Microsoft can rotate its refresh credential even if a later service fails.
-        secrets.refresh_token = ms.refresh;
-        match minecraft_login(ep, &ms.access, ms.legacy, progress) {
-            Ok(mc) => {
-                secrets = Secrets {
-                    owns: secrets.owns,
-                    ..Secrets::new(secrets.refresh_token, mc)
-                }
-            }
-            Err(e) => return Check::NoAnswer(e, secrets),
+        if let Err(e) = renew_secrets(ep, client_id, &mut secrets, progress) {
+            return Check::NoAnswer(e, secrets);
         }
+        refreshed = true;
     }
-    let token = &secrets.minecraft_token;
-    progress(session::Phase::Ownership);
-    match owns_game(ep, token).and_then(|owns| {
-        if !owns {
-            return Ok(None);
+    let mut result = check_ownership_and_profile(ep, &secrets.minecraft_token, progress);
+    if matches!(result, Err(ServiceError::Unauthorized)) && !refreshed {
+        if let Err(e) = renew_secrets(ep, client_id, &mut secrets, progress) {
+            return Check::NoAnswer(e, secrets);
         }
-        progress(session::Phase::Profile);
-        profile(ep, token)
-    }) {
-        Err(e) => Check::NoAnswer(e, secrets),
-        Ok(None) => Check::DoesNot(Secrets {
+        result = check_ownership_and_profile(ep, &secrets.minecraft_token, progress);
+    }
+    match result {
+        Err(ServiceError::Unauthorized) => Check::NoAnswer(
+            "Could not check which games this account owns.".into(),
+            secrets,
+        ),
+        Err(ServiceError::Other(e)) => Check::NoAnswer(e, secrets),
+        Ok((None, _)) => Check::DoesNot(Secrets {
             owns: false,
+            owns_checked_at: now(),
             ..secrets
         }),
-        Ok(Some(p)) if p.uuid != account.uuid => Check::NoAnswer(
+        Ok((Some(p), _)) if p.uuid != account.uuid => Check::NoAnswer(
             OTHER_PROFILE.into(),
             Secrets {
                 sign_in_required: true,
                 ..secrets
             },
         ),
-        Ok(Some(p)) => Check::Owns(
+        Ok((Some(p), _)) => Check::Owns(
             p,
             Secrets {
                 owns: true,
+                owns_checked_at: now(),
                 ..secrets
             },
         ),
@@ -902,6 +1249,15 @@ pub trait SecretStore: Send + Sync {
     fn delete(&self, key: &str) -> Result<(), String>;
     /// False for memory: secrets are gone when the launcher closes.
     fn persistent(&self) -> bool;
+    /// Whether what [`Self::set`] last took for `key` outlasts the launcher.
+    fn keeps(&self, _key: &str) -> bool {
+        self.persistent()
+    }
+    /// Whether `error`, from a call here, only says the answer is still to come (an unlock prompt
+    /// left open), not that the store refused.
+    fn still_waiting(&self, _error: &str) -> bool {
+        false
+    }
     /// A shared lock for read/renew/write operations; memory stores need only the process lock.
     fn lock_file(&self) -> Option<PathBuf> {
         None
@@ -918,14 +1274,22 @@ pub trait SecretStore: Send + Sync {
 pub struct MemoryStore(Mutex<HashMap<String, String>>, Mutex<()>);
 impl SecretStore for MemoryStore {
     fn get(&self, key: &str) -> Result<Option<String>, String> {
-        Ok(self.0.lock().unwrap().get(key).cloned())
+        Ok(self
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(key)
+            .cloned())
     }
     fn set(&self, key: &str, secret: &str) -> Result<(), String> {
-        self.0.lock().unwrap().insert(key.into(), secret.into());
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key.into(), secret.into());
         Ok(())
     }
     fn delete(&self, key: &str) -> Result<(), String> {
-        self.0.lock().unwrap().remove(key);
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).remove(key);
         Ok(())
     }
     fn persistent(&self) -> bool {
@@ -958,12 +1322,35 @@ struct Call<T> {
 /// A keyring whose calls give up after `wait` (#12179): a Secret Service that never answers (a
 /// stuck KWallet or GNOME Keyring daemon) otherwise holds the account lock forever, and Play stays
 /// on "Starting…" with nothing said. Each call runs on a thread of its own; one given up on keeps
-/// running there, and while it does, later calls fail at once instead of piling up behind it.
+/// running there, and while it does, later calls fail at once instead of piling up behind it. Once it
+/// ends, the keyring is asked again.
 pub struct Bounded {
     keyring: std::sync::Arc<dyn SecretStore>,
     wait: Duration,
-    /// Calls given up on that haven't come back yet.
-    stuck: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    calls: std::sync::Arc<Mutex<Calls>>,
+    /// Where a wallet's late answers are counted ([`Self::wallet`]).
+    late_answers: Option<&'static std::sync::atomic::AtomicU64>,
+}
+
+/// The calls of a [`Bounded`] keyring that haven't ended.
+#[derive(Default)]
+struct Calls {
+    running: usize,
+    /// Those of them given up on.
+    stuck: usize,
+    /// A call given up on has answered since the last time none was running.
+    answered_late: bool,
+    /// What a call given up on was refused with, until the next call says it.
+    refused_late: Option<String>,
+}
+
+/// How often the Linux wallet answered after the launcher had given up on it ([`Bounded::wallet`]).
+static WALLET_LATE_ANSWERS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// How often the player's wallet was unlocked after the launcher had given up on it: the window
+/// reads the sign-ins again when it grows. Always 0 on macOS and Windows.
+pub fn late_answers() -> u64 {
+    WALLET_LATE_ANSWERS.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 impl Bounded {
@@ -971,7 +1358,23 @@ impl Bounded {
         Self {
             keyring: std::sync::Arc::new(keyring),
             wait,
-            stuck: Default::default(),
+            calls: Default::default(),
+            late_answers: None,
+        }
+    }
+
+    /// A wallet the player unlocks once for everything in it (the Secret Service). `late_answers`
+    /// grows when it answered a call given up on, but only once no call is waiting any more, so what
+    /// is read again then finds it answering. A late refusal (the prompt dismissed) isn't counted,
+    /// even beside an answer, and the next call gets it instead of another prompt.
+    pub fn wallet(
+        keyring: impl SecretStore + 'static,
+        wait: Duration,
+        late_answers: &'static std::sync::atomic::AtomicU64,
+    ) -> Self {
+        Self {
+            late_answers: Some(late_answers),
+            ..Self::new(keyring, wait)
         }
     }
 
@@ -979,14 +1382,21 @@ impl Bounded {
         &self,
         f: impl FnOnce(&dyn SecretStore) -> Result<T, String> + Send + 'static,
     ) -> Result<T, String> {
-        use std::sync::atomic::Ordering::SeqCst;
         let no_answer = || {
             let said = keyring_no_answer(self.wait);
-            eprintln!("Horizon: {said}");
+            log_line(format_args!("Horizon: {said}"));
             Err(said)
         };
-        if self.stuck.load(SeqCst) > 0 {
-            return no_answer();
+        {
+            let mut calls = self.calls.lock().unwrap_or_else(|e| e.into_inner());
+            if calls.stuck > 0 {
+                drop(calls);
+                return no_answer();
+            }
+            if let Some(refused) = calls.refused_late.take() {
+                return Err(refused);
+            }
+            calls.running += 1;
         }
         let call = std::sync::Arc::new((
             Mutex::new(Call::<Result<T, String>> {
@@ -995,21 +1405,39 @@ impl Bounded {
             }),
             std::sync::Condvar::new(),
         ));
-        let (keyring, stuck, theirs) = (self.keyring.clone(), self.stuck.clone(), call.clone());
+        let (keyring, theirs) = (self.keyring.clone(), call.clone());
+        let (calls, late_answers) = (self.calls.clone(), self.late_answers);
         let spawned = std::thread::Builder::new()
             .name("keyring".into())
             .spawn(move || {
                 let answer = f(keyring.as_ref());
                 let (slot, done) = &*theirs;
                 let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
+                let mut calls = calls.lock().unwrap_or_else(|e| e.into_inner());
+                calls.running -= 1;
                 if slot.gave_up {
-                    stuck.fetch_sub(1, SeqCst);
+                    calls.stuck -= 1;
+                    if late_answers.is_some() {
+                        match answer {
+                            Ok(_) => calls.answered_late = true,
+                            Err(why) => _ = calls.refused_late.get_or_insert(why),
+                        }
+                    }
                 } else {
                     slot.answer = Some(answer);
                     done.notify_one();
                 }
+                if calls.running == 0
+                    && std::mem::take(&mut calls.answered_late)
+                    && calls.refused_late.is_none()
+                {
+                    if let Some(late_answers) = late_answers {
+                        late_answers.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    }
+                }
             });
         if let Err(e) = spawned {
+            self.calls.lock().unwrap_or_else(|e| e.into_inner()).running -= 1;
             return Err(e.to_string());
         }
         let (slot, done) = &*call;
@@ -1022,7 +1450,7 @@ impl Bounded {
         }
         // Under the call's lock: the thread, when it ends, sees this and counts itself back.
         slot.gave_up = true;
-        self.stuck.fetch_add(1, SeqCst);
+        self.calls.lock().unwrap_or_else(|e| e.into_inner()).stuck += 1;
         drop(slot);
         no_answer()
     }
@@ -1043,6 +1471,9 @@ impl SecretStore for Bounded {
     }
     fn persistent(&self) -> bool {
         self.keyring.persistent()
+    }
+    fn still_waiting(&self, error: &str) -> bool {
+        error == keyring_no_answer(self.wait)
     }
     fn lock_file(&self) -> Option<PathBuf> {
         self.keyring.lock_file()
@@ -1484,8 +1915,30 @@ trait Items {
     fn remove(&self, key: &str) -> Result<bool, String>;
 }
 
+/// Items that can be looked for without opening them: no consent prompt, and an answer also for an
+/// item this launcher may not read.
+#[cfg(any(target_os = "macos", test))]
+trait SeenItems: Items {
+    fn holds(&self, key: &str) -> Result<bool, String>;
+}
+
+/// Held for the whole of each read, write and removal of a secret, which take several items: a read
+/// beside another thread's write would otherwise find some of the old pieces, or, on macOS, put
+/// them back over the new secret. It is this process's; for another launcher see [`fold`].
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+fn lock_items() -> std::sync::MutexGuard<'static, ()> {
+    static ITEMS: Mutex<()> = Mutex::new(());
+    ITEMS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 #[cfg(any(target_os = "windows", test))]
 fn get_pieces(items: &dyn Items, key: &str) -> Result<Option<String>, String> {
+    let _items = lock_items();
+    read_pieces(items, key)
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn read_pieces(items: &dyn Items, key: &str) -> Result<Option<String>, String> {
     let Some(mut secret) = items.read(key)? else {
         return Ok(None);
     };
@@ -1500,14 +1953,15 @@ fn get_pieces(items: &dyn Items, key: &str) -> Result<Option<String>, String> {
 
 #[cfg(any(target_os = "windows", test))]
 fn set_pieces(items: &dyn Items, key: &str, secret: &str) -> Result<(), String> {
-    let before = get_pieces(items, key).ok().flatten();
+    let _items = lock_items();
+    let before = read_pieces(items, key).ok().flatten();
     let pieces = split_secret(secret);
     for (n, piece) in pieces.iter().enumerate() {
         if let Err(e) = items.write(&piece_key(key, n), piece) {
             // New pieces before old ones read back as no secret at all (the account would be
             // signed out at the next start): the old secret goes back, which fit before.
             if n > 0 {
-                let _ = delete_pieces(items, key);
+                let _ = remove_pieces(items, key);
                 if let Some(before) = &before {
                     for (n, piece) in split_secret(before).iter().enumerate() {
                         let _ = items.write(&piece_key(key, n), piece);
@@ -1525,7 +1979,7 @@ fn set_pieces(items: &dyn Items, key: &str, secret: &str) -> Result<(), String> 
             Err(e) => {
                 // Some leftovers are already gone, some are still there: the old secret goes back
                 // whole, as on a refused write above.
-                let _ = delete_pieces(items, key);
+                let _ = remove_pieces(items, key);
                 if let Some(before) = &before {
                     for (n, piece) in split_secret(before).iter().enumerate() {
                         let _ = items.write(&piece_key(key, n), piece);
@@ -1538,8 +1992,14 @@ fn set_pieces(items: &dyn Items, key: &str, secret: &str) -> Result<(), String> 
     Ok(())
 }
 
-#[cfg(any(target_os = "macos", target_os = "windows", test))]
+#[cfg(target_os = "windows")]
 fn delete_pieces(items: &dyn Items, key: &str) -> Result<(), String> {
+    let _items = lock_items();
+    remove_pieces(items, key)
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn remove_pieces(items: &dyn Items, key: &str) -> Result<(), String> {
     for n in 0.. {
         if !items.remove(&piece_key(key, n))? {
             break;
@@ -1548,13 +2008,25 @@ fn delete_pieces(items: &dyn Items, key: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Where a secret waits while its item is made anew ([`set_item`]).
+#[cfg(any(target_os = "macos", test))]
+fn spare_key(key: &str) -> String {
+    format!("{key}.new")
+}
+
 /// One item per key, the whole secret in it (macOS). A secret an older launcher split over `key.1`,
 /// `key.2`, ... reads whole and folds into the one item, so a read touches a single item — and asks
 /// once — from then on. A merged item also reads fine as "piece 0" to launchers that still split.
+/// With no item, the spare [`set_item`] left is the secret.
 #[cfg(any(target_os = "macos", test))]
-fn get_item(items: &dyn Items, key: &str) -> Result<Option<String>, String> {
+fn get_item(items: &dyn SeenItems, key: &str) -> Result<Option<String>, String> {
+    let _items = lock_items();
     let Some(mut secret) = items.read(key)? else {
-        return Ok(None);
+        return match items.read(&spare_key(key))? {
+            Some(secret) => Ok(Some(secret)),
+            // Another launcher may have finished making the item between the two reads.
+            None => items.read(key),
+        };
     };
     let mut split = false;
     for n in 1.. {
@@ -1567,45 +2039,79 @@ fn get_item(items: &dyn Items, key: &str) -> Result<Option<String>, String> {
         }
     }
     if split {
-        let _ = set_item(items, key, &secret);
+        fold(items, key, &secret);
     }
     Ok(Some(secret))
 }
 
-/// Writes `secret` to `key` and removes `key.1`, `key.2`, ... pieces an older, split secret left:
-/// they would read back as part of this one. A removal the keychain refuses puts the old items
-/// back: the merged secret beside the pieces left would read as a longer, unparseable one, and
-/// pieces removed before the failure can't be had again except from here.
+/// Puts a secret read from pieces into the one item. Not when it isn't whole: another launcher
+/// process may have removed the last pieces between two reads. Only sign-ins were ever long enough
+/// to split, and they are JSON objects, which don't parse with their end missing.
 #[cfg(any(target_os = "macos", test))]
-fn set_item(items: &dyn Items, key: &str, secret: &str) -> Result<(), String> {
-    let mut before = Vec::new();
-    if let Some(piece) = items.read(key)? {
-        before.push((key.to_string(), piece));
-        for n in 1.. {
-            match items.read(&piece_key(key, n))? {
-                Some(piece) => before.push((piece_key(key, n), piece)),
-                None => break,
-            }
+fn fold(items: &dyn SeenItems, key: &str, secret: &str) {
+    if serde_json::from_str::<serde::de::IgnoredAny>(secret).is_ok() {
+        let _ = remake_item(items, key, secret);
+    }
+}
+
+/// Makes `key`'s item anew with `secret`, without the `key.1`, `key.2`, ... pieces an older, split
+/// secret left: they would read back as part of this one.
+///
+/// The old item is never read. Another build of the launcher may have written it, and macOS then
+/// refuses the read (every ad hoc signed update is a new app to it): a read before each write made
+/// every new sign-in fail with the same error as the old one (#26207). Nor is it written over, which
+/// macOS allows but which leaves an item neither build can read.
+///
+/// The new secret is stored as the spare before the old item goes, so at every step one of the two
+/// is whole and [`get_item`] finds it. An error means the old secret is still the one kept.
+#[cfg(any(target_os = "macos", test))]
+fn set_item(items: &dyn SeenItems, key: &str, secret: &str) -> Result<(), String> {
+    let _items = lock_items();
+    remake_item(items, key, secret)
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn remake_item(items: &dyn SeenItems, key: &str, secret: &str) -> Result<(), String> {
+    let spare = spare_key(key);
+    let held = items.holds(key)?;
+    if held {
+        items.remove(&spare)?;
+        items.write(&spare, secret)?;
+        if let Err(e) = items.remove(key) {
+            let _ = items.remove(&spare);
+            return Err(e);
         }
     }
-    items.write(key, secret)?;
+    match remove_rest(items, key).and_then(|()| items.write(key, secret)) {
+        Ok(()) => {
+            // Left behind it does no harm: the item is read first, and the next write removes it.
+            let _ = items.remove(&spare);
+            Ok(())
+        }
+        // The spare keeps the new secret until the next write.
+        Err(_) if held => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+/// Removes `key.1`, `key.2`, ...
+#[cfg(any(target_os = "macos", test))]
+fn remove_rest(items: &dyn SeenItems, key: &str) -> Result<(), String> {
     for n in 1.. {
-        match items.remove(&piece_key(key, n)) {
-            Ok(true) => {}
-            Ok(false) => break,
-            Err(e) => {
-                if before.is_empty() {
-                    let _ = items.remove(key);
-                } else {
-                    for (key, piece) in &before {
-                        let _ = items.write(key, piece);
-                    }
-                }
-                return Err(e);
-            }
+        if !items.remove(&piece_key(key, n))? {
+            break;
         }
     }
     Ok(())
+}
+
+/// Removes `key`'s secret. The spare first: with the item gone it would be read as the secret.
+#[cfg(any(target_os = "macos", test))]
+fn delete_item(items: &dyn SeenItems, key: &str) -> Result<(), String> {
+    let _items = lock_items();
+    items.remove(&spare_key(key))?;
+    items.remove(key)?;
+    remove_rest(items, key)
 }
 
 /// Credential Manager's error 8 (`ERROR_NOT_ENOUGH_MEMORY`) on a write: not the computer's memory,
@@ -1626,19 +2132,48 @@ fn credential_manager_says(code: u32) -> Option<&'static str> {
     (code == ERROR_NOT_ENOUGH_MEMORY).then_some(CREDENTIAL_MANAGER_FULL)
 }
 
-/// A running executable removed by an older macOS updater cannot create Keychain credentials.
-#[cfg(any(target_os = "macos", test))]
+/// A launcher whose files were replaced or removed while it runs can't create Keychain
+/// credentials. The window shows a restart button beside it ([`needs_launcher_restart`]).
+/// In English, translated where it is shown: the launcher tells it by its text, and the language can
+/// change while it is on screen.
 pub const MACOS_LAUNCHER_RESTART: &str = "The launcher was updated while it was running. Restart the launcher, then sign in with Microsoft again.";
+
+/// macOS can't match the running launcher to its signature and refuses to keep a sign-in for it.
+/// What [`ThisRun`] keeps instead, and what the player can do.
+/// In English, as [`MACOS_LAUNCHER_RESTART`].
+pub const MACOS_LAUNCHER_UNVERIFIED: &str = "macOS couldn't verify the launcher, so your sign-in lasts only until you close it. To keep it, restart your Mac and sign in again.";
+
+/// Whether a failed sign-in works again only once the launcher is restarted.
+pub fn needs_launcher_restart(error: &str) -> bool {
+    error == MACOS_LAUNCHER_RESTART
+}
+
+/// The saved sign-in is another build's: macOS knows an app without a Developer ID by its exact
+/// build, so each update asks, and a dismissed or wrong password refuses the read (#26207).
+pub fn macos_keychain_refused() -> &'static str {
+    crate::i18n::tr(
+        "macOS didn't let the launcher read your saved sign-in, which can happen after a launcher update. Try again, enter the password that unlocks your Mac (not your Microsoft password) and choose Always Allow. Or sign in with Microsoft again.",
+    )
+}
 
 #[cfg(any(target_os = "macos", test))]
 fn macos_keychain_says(code: i32) -> Option<&'static str> {
-    // CSSM's Unix ENOENT: Keychain cannot identify an executable removed by an older updater.
-    (code == 100002).then_some(MACOS_LAUNCHER_RESTART)
+    match code {
+        // CSSM's Unix ENOENT and errSecCSStaticCodeNotFound: the executable is gone.
+        100002 | -67068 => Some(MACOS_LAUNCHER_RESTART),
+        // errSecCSStaticCodeChanged and errSecCSInfoPlistFailed: what macOS finds at the running
+        // launcher's path isn't one whole launcher. Opening it again didn't help the player of
+        // #27130, whose app on disk verified; restarting the Mac did.
+        -67034 | -67030 => Some(MACOS_LAUNCHER_UNVERIFIED),
+        // errSecAuthFailed, whose own text blames a user name or passphrase nobody entered.
+        -25293 => Some(macos_keychain_refused()),
+        _ => None,
+    }
 }
 
 /// The keyring crate's error as the player reads it.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-fn write_error(e: keyring::Error) -> String {
+fn keyring_error(e: keyring::Error) -> String {
     #[cfg(target_os = "macos")]
     if let keyring::Error::PlatformFailure(inner) = &e {
         if let Some(said) = inner
@@ -1670,14 +2205,25 @@ impl Items for KeyringItems {
         match keyring::Entry::new(SERVICE, key).and_then(|e| e.get_password()) {
             Ok(secret) => Ok(Some(secret)),
             Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(e.to_string()),
+            Err(e) => Err(keyring_error(e)),
         }
     }
+    #[cfg(target_os = "windows")]
     fn write(&self, key: &str, piece: &str) -> Result<(), String> {
         keyring::Entry::new(SERVICE, key)
             .and_then(|e| e.set_password(piece))
-            .map_err(write_error)
+            .map_err(keyring_error)
     }
+    /// Adds an item, for a key that has none ([`set_item`]). Not through the keyring crate, which
+    /// reads a key's item before it writes or removes one: macOS refuses that read, or asks for the
+    /// player's password, when another build of the launcher made the item (#26207).
+    #[cfg(target_os = "macos")]
+    fn write(&self, key: &str, piece: &str) -> Result<(), String> {
+        user_keychain()
+            .and_then(|keychain| keychain.add_generic_password(SERVICE, key, piece.as_bytes()))
+            .map_err(keychain_error)
+    }
+    #[cfg(target_os = "windows")]
     fn remove(&self, key: &str) -> Result<bool, String> {
         match keyring::Entry::new(SERVICE, key).and_then(|e| e.delete_credential()) {
             Ok(()) => Ok(true),
@@ -1685,6 +2231,59 @@ impl Items for KeyringItems {
             Err(e) => Err(e.to_string()),
         }
     }
+    #[cfg(target_os = "macos")]
+    fn remove(&self, key: &str) -> Result<bool, String> {
+        found(item_search(key).and_then(|search| search.delete()))
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl SeenItems for KeyringItems {
+    fn holds(&self, key: &str) -> Result<bool, String> {
+        found(item_search(key).and_then(|mut search| search.load_attributes(true).search()))
+    }
+}
+
+/// The one keychain every operation here works in, the player's default one: what the keyring crate
+/// reads from. Without naming it, a search or a removal goes through every keychain in the
+/// player's search list, and could reach a copy in another one.
+#[cfg(target_os = "macos")]
+fn user_keychain(
+) -> security_framework::base::Result<security_framework::os::macos::keychain::SecKeychain> {
+    use security_framework::os::macos::keychain::{SecKeychain, SecPreferencesDomain};
+    SecKeychain::default_for_domain(SecPreferencesDomain::User)
+}
+
+/// `key`'s item in [`user_keychain`].
+#[cfg(target_os = "macos")]
+fn item_search(
+    key: &str,
+) -> security_framework::base::Result<security_framework::item::ItemSearchOptions> {
+    use security_framework::item::{ItemClass, ItemSearchOptions};
+    let mut search = ItemSearchOptions::new();
+    search
+        .keychains(&[user_keychain()?])
+        .class(ItemClass::generic_password())
+        .service(SERVICE)
+        .account(key);
+    Ok(search)
+}
+
+/// Whether there was an item to act on.
+#[cfg(target_os = "macos")]
+fn found<T>(answer: security_framework::base::Result<T>) -> Result<bool, String> {
+    const ITEM_NOT_FOUND: i32 = -25300;
+    match answer {
+        Ok(_) => Ok(true),
+        Err(e) if e.code() == ITEM_NOT_FOUND => Ok(false),
+        Err(e) => Err(keychain_error(e)),
+    }
+}
+
+/// A Keychain error as the player reads it.
+#[cfg(target_os = "macos")]
+fn keychain_error(e: security_framework::base::Error) -> String {
+    macos_keychain_says(e.code()).map_or_else(|| e.to_string(), str::to_owned)
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -1705,6 +2304,11 @@ impl SecretStore for SystemStore {
     fn set(&self, key: &str, secret: &str) -> Result<(), String> {
         set_pieces(&KeyringItems, key, secret)
     }
+    #[cfg(target_os = "macos")]
+    fn delete(&self, key: &str) -> Result<(), String> {
+        delete_item(&KeyringItems, key)
+    }
+    #[cfg(target_os = "windows")]
     fn delete(&self, key: &str) -> Result<(), String> {
         delete_pieces(&KeyringItems, key)
     }
@@ -1721,16 +2325,100 @@ pub const NO_KEYCHAIN: &str = "No keychain available: you are signed in until th
 /// What the keychain answered when [`store`] fell back to memory.
 static NO_KEYCHAIN_WHY: OnceLock<String> = OnceLock::new();
 
-/// What the window and the CLI say when sign-ins last only this run: [`NO_KEYCHAIN`] and why.
-/// None while the keychain keeps them.
-pub fn no_keychain() -> Option<String> {
+/// What the window and the CLI say when the sign-ins of `accounts` last only this run:
+/// [`NO_KEYCHAIN`] and why, or that macOS refused some of them ([`ThisRun`]). None while the
+/// keychain keeps them.
+pub fn no_keychain(accounts: &[Account]) -> Option<String> {
     if store().persistent() {
-        return None;
+        return this_run_only(store(), accounts);
     }
     Some(match NO_KEYCHAIN_WHY.get() {
         Some(why) => format!("{NO_KEYCHAIN} The keychain said: {why}"),
         None => NO_KEYCHAIN.into(),
     })
+}
+
+/// [`MACOS_LAUNCHER_UNVERIFIED`] when `store` has a sign-in of `accounts` only for this run, after
+/// the names it is about if there are others.
+fn this_run_only(store: &dyn SecretStore, accounts: &[Account]) -> Option<String> {
+    let names: Vec<&str> = accounts
+        .iter()
+        .filter(|a| !store.keeps(&a.key()))
+        .map(|a| a.name.as_str())
+        .collect();
+    let said = crate::i18n::tr(MACOS_LAUNCHER_UNVERIFIED);
+    match names.len() {
+        0 => None,
+        _ if accounts.len() == 1 => Some(said.into()),
+        _ => Some(format!("{}: {said}", names.join(", "))),
+    }
+}
+
+/// The Keychain, with memory for the sign-ins macOS refuses to keep because it can't verify the
+/// launcher ([`MACOS_LAUNCHER_UNVERIFIED`], #27130): they last until the launcher closes, as
+/// without a keychain, and are never written to disk. Every other refusal stays an error.
+#[cfg(any(target_os = "macos", test))]
+struct ThisRun {
+    keychain: Box<dyn SecretStore>,
+    kept: Mutex<HashMap<String, String>>,
+}
+
+#[cfg(any(target_os = "macos", test))]
+impl ThisRun {
+    fn new(keychain: Box<dyn SecretStore>) -> Self {
+        Self {
+            keychain,
+            kept: Mutex::default(),
+        }
+    }
+    fn kept(&self) -> std::sync::MutexGuard<'_, HashMap<String, String>> {
+        self.kept.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+impl SecretStore for ThisRun {
+    /// The copy kept here first: the Keychain may still hold the one before it.
+    fn get(&self, key: &str) -> Result<Option<String>, String> {
+        let kept = self.kept().get(key).cloned();
+        match kept {
+            Some(secret) => Ok(Some(secret)),
+            None => self.keychain.get(key),
+        }
+    }
+    fn set(&self, key: &str, secret: &str) -> Result<(), String> {
+        match self.keychain.set(key, secret) {
+            Ok(()) => {
+                self.kept().remove(key);
+                Ok(())
+            }
+            Err(why) if why == MACOS_LAUNCHER_UNVERIFIED => {
+                self.kept().insert(key.into(), secret.into());
+                Ok(())
+            }
+            Err(why) => Err(why),
+        }
+    }
+    fn delete(&self, key: &str) -> Result<(), String> {
+        self.keychain.delete(key)?;
+        self.kept().remove(key);
+        Ok(())
+    }
+    fn persistent(&self) -> bool {
+        self.keychain.persistent()
+    }
+    fn keeps(&self, key: &str) -> bool {
+        !self.kept().contains_key(key)
+    }
+    fn still_waiting(&self, error: &str) -> bool {
+        self.keychain.still_waiting(error)
+    }
+    fn lock_file(&self) -> Option<PathBuf> {
+        self.keychain.lock_file()
+    }
+    fn operations(&self) -> &Mutex<()> {
+        self.keychain.operations()
+    }
 }
 
 /// What a keychain this run stopped asking answers.
@@ -1748,8 +2436,9 @@ const KEYCHAIN_AWAY: &str =
 /// never puts back a secret another process renewed or signed out since; only keychain writes wait
 /// on a prompt, as they would on the keychain itself. A file entry is only removed if it still holds
 /// what was read before the keychain call, so another process's newer write stays. And once the
-/// keychain refuses or doesn't answer, this run stops asking it (no prompt after a dismissed
-/// prompt), until another process hands it a secret this run saw in the file.
+/// keychain refuses, this run stops asking it (no prompt after a dismissed prompt), until another
+/// process hands it a secret this run saw in the file. One that hasn't answered yet (a wallet still
+/// waiting for its password) is asked again once it has.
 pub struct Layered {
     keychain: Box<dyn SecretStore>,
     file: FileStore,
@@ -1779,7 +2468,11 @@ impl Layered {
             .collect();
         // Seen before the hand-over starts: whatever another process hands over meanwhile, this
         // run asks the keychain for it again.
-        layered.parked.lock().unwrap().extend(keys.iter().cloned());
+        layered
+            .parked
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .extend(keys.iter().cloned());
         for key in keys {
             let handed = layered.keychain_writes(|| {
                 let Some(secret) = layered.file.entry(&key)? else {
@@ -1807,7 +2500,7 @@ impl Layered {
         self.away.load(std::sync::atomic::Ordering::Relaxed)
     }
 
-    /// Asks the keychain unless it was away; an error means it is away for the rest of the run.
+    /// Asks the keychain unless it was away; a refusal means it is away for the rest of the run.
     fn ask<T>(
         &self,
         call: impl FnOnce(&dyn SecretStore) -> Result<T, String>,
@@ -1816,7 +2509,7 @@ impl Layered {
             return Err(KEYCHAIN_AWAY.into());
         }
         let answer = call(self.keychain.as_ref());
-        if answer.is_err() {
+        if matches!(&answer, Err(why) if !self.keychain.still_waiting(why)) {
             self.away.store(true, std::sync::atomic::Ordering::Relaxed);
         }
         answer
@@ -1825,7 +2518,10 @@ impl Layered {
     /// Puts `value` in the file for `key`, the keychain being away.
     fn park(&self, key: &str, value: &str) -> Result<(), String> {
         self.file.put(key, value)?;
-        self.parked.lock().unwrap().insert(key.into());
+        self.parked
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key.into());
         Ok(())
     }
 
@@ -1834,7 +2530,7 @@ impl Layered {
     /// noticed.
     fn unpark(&self, key: &str, before: Option<String>) -> Result<(), String> {
         let still_there = self.file.settle(key, before.as_deref())?;
-        let mut parked = self.parked.lock().unwrap();
+        let mut parked = self.parked.lock().unwrap_or_else(|e| e.into_inner());
         if still_there {
             parked.insert(key.into());
         } else {
@@ -1849,14 +2545,23 @@ impl SecretStore for Layered {
         match self.file.entry(key)? {
             Some(secret) if secret == SIGNED_OUT => return Ok(None),
             Some(secret) => {
-                self.parked.lock().unwrap().insert(key.into());
+                self.parked
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(key.into());
                 return Ok(Some(secret));
             }
             None => {}
         }
         // Seen in the file and gone from it: another process handed it to the keychain, which
         // answers again.
-        if self.is_away() && self.parked.lock().unwrap().remove(key) {
+        if self.is_away()
+            && self
+                .parked
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(key)
+        {
             self.away.store(false, std::sync::atomic::Ordering::Relaxed);
         }
         self.ask(|keychain| keychain.get(key))
@@ -1889,6 +2594,10 @@ impl SecretStore for Layered {
     fn persistent(&self) -> bool {
         true
     }
+    // The keyring's: without it, two launcher processes on Linux both renew one sign-in.
+    fn lock_file(&self) -> Option<PathBuf> {
+        self.keychain.lock_file()
+    }
 }
 
 /// The OS keychain if it answers, else why not.
@@ -1908,7 +2617,10 @@ fn keychain_or_why() -> Result<Box<dyn SecretStore>, String> {
             return Err("HORIZON_NO_KEYCHAIN is set.".into());
         }
         let keychain = Bounded::new(SystemStore, KEYCHAIN_WAIT);
-        keychain.get("probe").map(|_| Box::new(keychain) as _)
+        keychain.get("probe")?;
+        #[cfg(target_os = "macos")]
+        let keychain = ThisRun::new(Box::new(keychain));
+        Ok(Box::new(keychain))
     }
     #[cfg(not(all(
         not(test),
@@ -1932,30 +2644,21 @@ pub fn store() -> &'static dyn SecretStore {
         .get_or_init(|| {
             #[cfg(all(target_os = "android", not(test)))]
             return Box::new(crate::secure_store::AndroidStore);
-            // Unit tests never reach the player's keychain.
-            #[cfg(all(
-                not(test),
-                any(
-                    target_os = "linux",
-                    target_os = "freebsd",
-                    target_os = "macos",
-                    target_os = "windows"
-                )
-            ))]
-            {
-                let why = match std::env::var_os("HORIZON_NO_KEYCHAIN") {
-                    Some(_) => "HORIZON_NO_KEYCHAIN is set.".to_string(),
-                    None => match SystemStore.get("probe") {
-                        Ok(_) => return Box::new(SystemStore),
-                        Err(e) => e,
-                    },
-                };
+            #[cfg(all(not(test), any(target_os = "linux", target_os = "freebsd")))]
+            if std::env::var_os("HORIZON_NO_KEYCHAIN").is_none() {
+                return Box::new(Layered::new(
+                    Box::new(Bounded::wallet(
+                        SystemStore,
+                        KEYCHAIN_WAIT,
+                        &WALLET_LATE_ANSWERS,
+                    )),
+                    FileStore::launcher(),
+                ));
+            }
+            keychain_or_why().unwrap_or_else(|why| {
                 let _ = NO_KEYCHAIN_WHY.set(why);
-            }
-            #[cfg(any(not(target_os = "android"), test))]
-            {
                 Box::<MemoryStore>::default()
-            }
+            })
         })
         .as_ref()
 }
@@ -2042,7 +2745,9 @@ impl Accounts {
         crate::backend::data_dir().join("accounts.json")
     }
     pub fn load() -> Self {
-        Self::load_from(&Self::path())
+        let accounts = Self::load_from(&Self::path());
+        crate::launcher_log::learn(&accounts);
+        accounts
     }
     pub fn save(&self) -> Result<(), String> {
         self.save_to(&Self::path())
@@ -2089,6 +2794,27 @@ impl Accounts {
         store: &dyn SecretStore,
         path: &Path,
     ) -> Result<(), String> {
+        // Nothing renewed to save (a Play on trusted answers renews no profile): don't wait
+        // on the accounts lock another operation holds, and don't rewrite the same list.
+        // A changed profile still goes through the lock below and is merged into the list
+        // as it is then, so sign-ins and sign-outs meanwhile stay.
+        let saved = Self::load_from(path);
+        let unchanged = self.old_offline.is_empty()
+            && self.accounts.iter().all(|a| {
+                saved
+                    .accounts
+                    .iter()
+                    .find(|s| s.key() == a.key())
+                    .is_none_or(|s| s == a)
+            })
+            && !(saved.selected().is_none()
+                && self
+                    .selected
+                    .as_ref()
+                    .is_some_and(|u| saved.accounts.iter().any(|a| &a.key() == u)));
+        if unchanged {
+            return Ok(());
+        }
         let _operation = session::lock(store)?;
         let mut saved = Self::load_from(path);
         for account in &self.accounts {
@@ -2098,7 +2824,7 @@ impl Accounts {
             saved.selected = self
                 .selected
                 .clone()
-                .filter(|u| saved.accounts.iter().any(|a| &a.uuid == u));
+                .filter(|u| saved.accounts.iter().any(|a| &a.key() == u));
         }
         saved.save_to(path)
     }
@@ -2340,20 +3066,71 @@ pub struct Launch {
     /// A renewed sign-in the keychain refused to keep: it plays now, and may have to sign in
     /// again next time.
     pub unsaved: Option<String>,
+    /// The account that plays on its kept ownership answer, not asked now: the launcher asks
+    /// again once the game runs.
+    pub recheck: Option<String>,
 }
 
-/// The last [`Launch::unsaved`], for the window or the terminal to show once.
-static UNSAVED: Mutex<Option<String>> = Mutex::new(None);
+/// Renewed sign-ins the keychain refused to keep since the last showing, for
+/// the window or the terminal to show once. Accumulated, not replaced: one
+/// launch can fail to save several accounts (the selected, then partners).
+static UNSAVED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// What the last launch couldn't save in the keychain, once.
+/// What launches since the last showing couldn't save in the keychain, once each.
 pub fn take_unsaved() -> Option<String> {
-    UNSAVED.lock().ok()?.take()
+    let mut held = UNSAVED.lock().unwrap_or_else(|e| e.into_inner());
+    (!held.is_empty()).then(|| std::mem::take(&mut *held).join("\n"))
+}
+
+/// What the window says (`said`, a launch error for one), and [`take_unsaved`] after it.
+pub fn with_unsaved(said: Option<String>) -> Option<String> {
+    match (said, take_unsaved()) {
+        (Some(said), Some(unsaved)) => Some(format!("{}\n{unsaved}", crate::i18n::tr(&said))),
+        (said, unsaved) => said.or(unsaved),
+    }
+}
+
+fn note_unsaved(said: String) {
+    let mut held = UNSAVED.lock().unwrap_or_else(|e| e.into_inner());
+    if !held.contains(&said) {
+        held.push(said);
+    }
+}
+
+/// Keeps a renewed sign-in. One the keychain kept until now and `store` has only for this run from
+/// here on is said once ([`take_unsaved`]), with the account's `name`.
+fn keep_renewed(
+    store: &dyn SecretStore,
+    uuid: &str,
+    name: &str,
+    secrets: &str,
+) -> Result<(), String> {
+    let kept = store.keeps(uuid);
+    store.set(uuid, secrets)?;
+    if kept && !store.keeps(uuid) {
+        let said = crate::i18n::tr(MACOS_LAUNCHER_UNVERIFIED);
+        note_unsaved(format!("{name}: {said}"));
+    }
+    Ok(())
+}
+
+fn unsaved_notice(name: &str, error: &str) -> String {
+    crate::i18n::trf(
+        "{account}'s renewed sign-in couldn't be saved in the keychain ({error}): you may \
+         have to sign in again next time.",
+        &[("account", name), ("error", error)],
+    )
 }
 
 /// The owner gate: the game starts only while an account in the launcher owns Minecraft: Java
 /// Edition. The accounts are asked again, the selected one first, until one owns it; each keeps
 /// the answer in the keychain. An account that gets no answer (no network) keeps its last one, so
 /// being offline never blocks a player who passed before, while "doesn't own" blocks at once.
+/// An answer younger than a day, with a token that needs no renewal, is not asked again
+/// ([`Secrets::trusted_at`]): the caller asks once the game runs ([`Launch::recheck`]).
+/// The gate waits for another account operation (a renewal in the background) unless the kept
+/// answer is trusted at one captured moment ([`Secrets::trusted_at`]: a token needing no renewal
+/// and an ownership answer younger than a day); beside it, it asks nothing and saves nothing.
 /// The caller saves `accounts` (renewed names and skins).
 pub fn launch(
     ep: &Endpoints,
@@ -2361,19 +3138,76 @@ pub fn launch(
     store: &dyn SecretStore,
     accounts: &mut Accounts,
 ) -> Result<Launch, NoOwner> {
+    launch_inner(ep, client_id, store, accounts, false)
+}
+
+/// [`launch`], asking the services now even when a kept answer is trusted: a trusted answer
+/// lets Play start, but only a current "owns the game" authorizes downloading Mojang's files
+/// (`Launch::owner`), so a download waits for another account operation and asks afresh.
+pub fn launch_fresh(
+    ep: &Endpoints,
+    client_id: Option<&str>,
+    store: &dyn SecretStore,
+    accounts: &mut Accounts,
+) -> Result<Launch, NoOwner> {
+    launch_inner(ep, client_id, store, accounts, true)
+}
+
+fn launch_inner(
+    ep: &Endpoints,
+    client_id: Option<&str>,
+    store: &dyn SecretStore,
+    accounts: &mut Accounts,
+    fresh: bool,
+) -> Result<Launch, NoOwner> {
     let selected = accounts.selected.clone();
     let mut order = accounts.accounts.clone();
     order.sort_by_key(|a| Some(&a.key()) != selected.as_ref());
     let mut pass = Launch::default();
     let mut owned = false;
-    let unreadable = None;
+    let mut unreadable = None;
     for account in order {
         if owned {
             break;
         }
         let plays = Some(&account.key()) == selected.as_ref();
-        let operation = session::lock(store);
-        let Some(secrets) = secrets_in(store, &account.key()) else {
+        let mut operation = session::lock_within(store, Some(Duration::ZERO));
+        let busy = |op: &Result<_, String>| matches!(op, Err(e) if e == session::BUSY);
+        let read_kept = || store.get(&account.key());
+        let mut kept = read_kept();
+        // One moment decides trust: a later `now()` in the check beside the lock holder must not
+        // find the margin crossed and renew unlocked (its rotated refresh token then unsaved).
+        let at = now();
+        let untrusted = |kept: &Result<Option<String>, String>| {
+            !matches!(kept, Ok(Some(text)) if serde_json::from_str::<Secrets>(text)
+                .is_ok_and(|s| s.trusted_at(at)))
+        };
+        if busy(&operation) && (fresh || untrusted(&kept)) {
+            // Its token needs the renewal under way (or this gate must ask afresh): wait for
+            // it, then read what it saved.
+            operation = session::lock(store);
+            kept = read_kept();
+        }
+        // Another operation holds the keychain: what this gate learns isn't saved over its own.
+        let beside = busy(&operation);
+        let read = match kept {
+            Ok(text) => text.and_then(|s| serde_json::from_str::<Secrets>(&s).ok()),
+            Err(why) => {
+                // Not "signed out": the keyring didn't say (#12179). With no owner, the refusal
+                // says this instead.
+                let said = crate::i18n::trf(
+                    "Can't read {name}'s sign-in: {why}",
+                    &[("name", &account.name), ("why", &why)],
+                );
+                log_line(format_args!("Horizon: {said}"));
+                if plays {
+                    pass.offline = Some(said.clone());
+                }
+                unreadable = Some(said);
+                continue;
+            }
+        };
+        let Some(secrets) = read else {
             if plays {
                 pass.offline = Some(format!(
                     "{} is no longer signed in on this computer. Sign in again.",
@@ -2384,10 +3218,23 @@ pub fn launch(
         };
         let before = serde_json::to_string(&secrets).ok();
         let checked = match &operation {
+            Ok(_) if fresh => check_with(ep, client_id, &account, secrets, false, &|_| {}),
             Ok(_) => check(ep, client_id, &account, secrets),
+            // Beside the lock holder only a trusted answer (above) is used, as kept: asking the
+            // services here would run unlocked and its answer could not be saved over theirs.
+            Err(_) if beside => Check::Trusted(account.clone(), secrets),
             Err(e) => Check::NoAnswer(e.clone(), secrets),
         };
         let (said, secrets) = match checked {
+            Check::Trusted(kept, secrets) => {
+                if plays {
+                    pass.session = Some((kept.clone(), secrets.clone()));
+                    pass.recheck = Some(kept.uuid.clone());
+                }
+                // Not the download owner: only a current "owns" ([`Check::Owns`]) authorizes
+                // downloading Mojang's files; the kept answer only lets Play start.
+                (None, secrets)
+            }
             Check::Owns(renewed, secrets) => {
                 accounts.update(renewed.clone());
                 if plays {
@@ -2409,18 +3256,12 @@ pub fn launch(
             pass.offline = said;
         }
         let after = serde_json::to_string(&secrets).ok();
-        if after != before {
+        if after != before && !beside {
             if let Some(text) = after {
                 // The game still starts; the player hears why the next launch may ask again.
-                if let Err(e) = store.set(&account.key(), &text) {
-                    let said = format!(
-                        "{}'s renewed sign-in couldn't be saved in the keychain ({e}): you may \
-                         have to sign in again next time.",
-                        account.name
-                    );
-                    if let Ok(mut last) = UNSAVED.lock() {
-                        *last = Some(said.clone());
-                    }
+                if let Err(e) = keep_renewed(store, &account.key(), &account.name, &text) {
+                    let said = unsaved_notice(&account.name, &e.to_string());
+                    note_unsaved(said.clone());
                     pass.unsaved = Some(said);
                 }
             }
@@ -2445,13 +3286,20 @@ pub fn launch_for_game(
     accounts: &mut Accounts,
 ) -> Result<Launch, NoOwner> {
     if accounts.selected().is_none() {
-        accounts.selected = accounts.accounts.first().map(|a| a.uuid.clone());
+        accounts.selected = accounts.accounts.first().map(|a| a.key());
     }
     let pass = launch(ep, client_id, store, accounts)?;
-    let owns = accounts
-        .selected()
-        .and_then(|a| secrets_in(store, &a.uuid))
-        .is_some_and(|s| s.owns);
+    // This pass's verdict first: a session means the services just said the
+    // selected account owns it (its save may have failed — the pass already
+    // carries that warning), and a DOES_NOT_OWN reason blocks even if the
+    // cached copy still says otherwise. Only with no answer from the services
+    // does the stored last answer decide, as before.
+    let owns = pass.session.is_some()
+        || (pass.offline.as_deref() != Some(DOES_NOT_OWN)
+            && accounts
+                .selected()
+                .and_then(|a| secrets_in(store, &a.key()))
+                .is_some_and(|s| s.owns));
     if owns {
         Ok(pass)
     } else {
@@ -2530,9 +3378,7 @@ fn write_launch_session_file(
     secrets: &Secrets,
 ) -> Result<PathBuf, String> {
     let path = write_session_file(dir, account, secrets)?;
-    let Ok(mut unread) = UNREAD.lock() else {
-        return Ok(path);
-    };
+    let mut unread = UNREAD.lock().unwrap_or_else(|e| e.into_inner());
     if unread.is_empty() {
         // One reaper while files wait; it ends with the list (under its lock, so a file added
         // as it ends starts the next).
@@ -2540,9 +3386,7 @@ fn write_launch_session_file(
             .name("Session files".into())
             .spawn(|| loop {
                 std::thread::sleep(Duration::from_secs(5));
-                let Ok(mut unread) = UNREAD.lock() else {
-                    return;
-                };
+                let mut unread = UNREAD.lock().unwrap_or_else(|e| e.into_inner());
                 reap(&mut unread, SESSION_FILE_LIFE);
                 if unread.is_empty() {
                     return;
@@ -2570,10 +3414,7 @@ fn reap(unread: &mut Vec<PathBuf>, life: Duration) {
 /// Deletes the session files written for a launch whose game didn't start, or has ended: any it
 /// didn't read is left over (a game deletes those it reads).
 pub fn discard_unread_sessions() {
-    let files = UNREAD
-        .lock()
-        .map(|mut unread| std::mem::take(&mut *unread))
-        .unwrap_or_default();
+    let files = std::mem::take(&mut *UNREAD.lock().unwrap_or_else(|e| e.into_inner()));
     for path in files {
         let _ = std::fs::remove_file(path);
     }
@@ -2672,8 +3513,12 @@ impl SignIn {
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (thread_state, thread_cancel) = (state.clone(), cancel.clone());
         std::thread::spawn(move || {
-            let set = |s| *thread_state.lock().unwrap() = s;
+            let set = |s| *thread_state.lock().unwrap_or_else(|e| e.into_inner()) = s;
             let result = (|| {
+                // Before Microsoft's page, not after: the sign-in couldn't be saved.
+                if crate::backend::replaced_while_running() {
+                    return Err(MACOS_LAUNCHER_RESTART.into());
+                }
                 let ep = Endpoints::live();
                 let client_id = configured_id.ok_or(NOT_CONFIGURED)?;
                 let code = device_code(&ep, &client_id)?;
@@ -2705,7 +3550,7 @@ impl SignIn {
         Self { state, cancel }
     }
     pub fn state(&self) -> SignInState {
-        self.state.lock().unwrap().clone()
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
     pub fn cancel(&self) {
         self.cancel
@@ -2722,6 +3567,9 @@ pub struct GameSession {
     pub offline: Option<String>,
     /// The other accounts' sessions, for splitscreen players (`account_sessions`).
     pub env: Vec<(&'static str, String)>,
+    /// The account that plays on its kept ownership answer ([`Launch::recheck`]): ask again once
+    /// the game runs.
+    pub recheck: Option<String>,
 }
 
 /// The owner gate for the game about to start, then the selected account's session in a file
@@ -2740,7 +3588,7 @@ pub fn session_for_game(game_home: &Path) -> Result<GameSession, NoOwner> {
         pass.session.as_ref().map(|(a, _)| a.uuid.as_str()),
     );
     if let Err(e) = accounts.save_renewed() {
-        eprintln!("Horizon: the accounts are not saved: {e}");
+        log_line(format_args!("Horizon: the accounts are not saved: {e}"));
     }
     Ok(session_file(game_home, pass, env))
 }
@@ -2759,7 +3607,7 @@ pub fn session_for_game_as(game_home: &Path, who: &str) -> Result<GameSession, S
         who,
     );
     if let Err(e) = accounts.save_renewed() {
-        eprintln!("Horizon: the accounts are not saved: {e}");
+        log_line(format_args!("Horizon: the accounts are not saved: {e}"));
     }
     let pass = pass?;
     let env = split_sessions(
@@ -2768,7 +3616,7 @@ pub fn session_for_game_as(game_home: &Path, who: &str) -> Result<GameSession, S
         pass.session.as_ref().map(|(a, _)| a.uuid.as_str()),
     );
     if let Err(e) = accounts.save_renewed() {
-        eprintln!("Horizon: the accounts are not saved: {e}");
+        log_line(format_args!("Horizon: the accounts are not saved: {e}"));
     }
     Ok(session_file(game_home, pass, env))
 }
@@ -2804,6 +3652,7 @@ fn session_file(game_home: &Path, pass: Launch, env: Vec<(&'static str, String)>
     let mut out = GameSession {
         env,
         offline: pass.offline,
+        recheck: pass.recheck,
         ..GameSession::default()
     };
     if let Some((account, secrets)) = pass.session {
@@ -2882,7 +3731,7 @@ fn account_sessions_until(
     let others: Vec<Account> = accounts
         .accounts
         .iter()
-        .filter(|a| Some(&a.uuid) != accounts.selected.as_ref())
+        .filter(|a| Some(&a.key()) != accounts.selected.as_ref())
         .cloned()
         .collect();
     let mut list = Vec::new();
@@ -2896,13 +3745,13 @@ fn account_sessions_until(
             store,
             Some(deadline.saturating_duration_since(Instant::now())),
         );
-        let Some(secrets) = secrets_in(store, &account.uuid) else {
+        let Some(secrets) = secrets_in(store, &account.key()) else {
             list.push(skipped("Sign in again in the launcher."));
             continue;
         };
         let fallback = skipped("Sign in again in the launcher.");
         let before = serde_json::to_string(&secrets).ok();
-        let uuid = account.uuid.clone();
+        let uuid = account.key();
         // An account the services sent back to sign-in (a refused refresh, a token now for
         // another profile) is never handed over, whatever its token's time says.
         let holds = |s: &Secrets, margin: u64| {
@@ -2910,18 +3759,22 @@ fn account_sessions_until(
         };
         let known = holds(&secrets, RENEW_BEFORE);
         let late = operation.is_err() || Instant::now() >= deadline;
+        let partner_name = account.name.clone();
         let (account, secrets) = match known {
             true => (Some(account), secrets),
             // Out of time: its token while it holds, else Sign in again.
             false if late => (holds(&secrets, 60).then_some(account), secrets),
             false => match check(ep, client_id, &account, secrets) {
-                Check::Owns(renewed, secrets) => {
+                Check::Owns(renewed, secrets) | Check::Trusted(renewed, secrets) => {
                     accounts.update(renewed.clone());
                     (Some(renewed), secrets)
                 }
                 Check::DoesNot(secrets) => (None, secrets),
                 Check::NoAnswer(e, secrets) => {
-                    eprintln!("{}'s session for splitscreen: {e}", account.name);
+                    log_line(format_args!(
+                        "{}'s session for splitscreen: {e}",
+                        account.name
+                    ));
                     // Its token may still hold (no network): offered only while it does. A token
                     // for another profile is marked sign-in required, so it never is.
                     (holds(&secrets, 60).then_some(account), secrets)
@@ -2929,9 +3782,16 @@ fn account_sessions_until(
             },
         };
         // A renewed token, or the services' answer, kept for the next launch.
+        // A failed keep is said, as `launch` says it for the selected account:
+        // the rotated refresh token is otherwise lost, and this partner would
+        // silently stop being offered next launch.
         let after = serde_json::to_string(&secrets).ok();
         if let (true, Some(text)) = (after != before, after) {
-            let _ = store.set(&uuid, &text);
+            if let Err(e) = keep_renewed(store, &uuid, &partner_name, &text) {
+                let said = unsaved_notice(&partner_name, &e.to_string());
+                log_line(format_args!("Horizon: {said}"));
+                note_unsaved(said);
+            }
         }
         drop(operation);
         let Some(account) = account else {
@@ -2970,7 +3830,7 @@ pub fn java_player() -> Result<crate::java_launch::Player, String> {
         &mut accounts,
     );
     if let Err(e) = accounts.save_renewed() {
-        eprintln!("Horizon: the accounts are not saved: {e}");
+        log_line(format_args!("Horizon: the accounts are not saved: {e}"));
     }
     player
 }

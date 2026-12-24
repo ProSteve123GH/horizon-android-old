@@ -1,14 +1,10 @@
 //! Legacy GLES lowering. Vulkan retains the original WGSL byte for byte.
-use std::borrow::Cow;
 
-pub(super) fn terrain_shader(gl: bool) -> Cow<'static, str> {
-    // terrain.wgsl stands on hdr_light.wgsl (`frame_stored`): the lowering
-    // sees the same combined source the pipelines build.
-    let source = include_str!("../hdr_light.wgsl").to_owned() + include_str!("../terrain.wgsl");
+pub(super) fn terrain_shader(source: String, gl: bool) -> String {
     if gl {
-        Cow::Owned(gles_source(&source))
+        gles_source(&source)
     } else {
-        Cow::Owned(source)
+        source
     }
 }
 
@@ -133,9 +129,9 @@ mod tests {
 
     #[test]
     fn vulkan_source_is_unchanged_and_gles_validates_every_entrypoint() {
-        assert!(matches!(terrain_shader(false), Cow::Borrowed(_)));
-        assert_eq!(terrain_shader(false), include_str!("../terrain.wgsl"));
-        let source = terrain_shader(true);
+        let original = include_str!("../terrain.wgsl").to_owned();
+        assert_eq!(terrain_shader(original.clone(), false), original);
+        let source = terrain_shader(include_str!("../terrain.wgsl").to_owned(), true);
         let original = include_str!("../terrain.wgsl").replace("\r\n", "\n");
         assert_eq!(
             &source[source.find("struct SkyOut {").unwrap()..],

@@ -164,7 +164,6 @@ pub struct Settings {
     pub sprint_with_joystick: bool,
     pub offhand_button: bool,
     pub shield_button: bool,
-    pub circle_size: f32,
     /// Per control: [`FOLLOW_SCHEME`], [`SHOWN`] or [`HIDDEN`].
     #[serde(deserialize_with = "deserialize_visibility")]
     pub button_visibility: [u8; CONTROLS],
@@ -196,6 +195,9 @@ pub struct Settings {
     pub dynamic_area_y: f32,
     /// Scales every control without changing the saved sizes (0.5-2).
     pub button_scale: f32,
+    /// The touch marker's diameter in GUI pixels (16-64).
+    pub circle_size: f32,
+    /// Buttons the player added (at most 32).
     pub custom_buttons: Vec<super::CustomButton>,
     pub analog_movement: bool,
     pub inventory_controls: bool,
@@ -206,7 +208,6 @@ pub struct Settings {
     pub horizontal_margin: f32,
     pub vertical_margin: f32,
 }
-
 
 impl Default for Settings {
     fn default() -> Self {
@@ -251,6 +252,7 @@ impl Default for Settings {
             dynamic_joystick: false,
             dynamic_area_x: 0.25,
             dynamic_area_y: 1.0,
+            button_scale: 1.0,
             circle_size: 32.0,
             custom_buttons: Vec::new(),
             analog_movement: true,
@@ -261,7 +263,6 @@ impl Default for Settings {
             attack_indicator_left: true,
             horizontal_margin: 0.0,
             vertical_margin: 0.0,
-            button_scale: 1.0,
         }
     }
 }
@@ -341,26 +342,18 @@ impl Settings {
         if self.mode != Mode::Dpad {
             self.split_controls = false;
         }
-        self.virtual_mouse_sensitivity = finite_or(self.virtual_mouse_sensitivity, 1.0).clamp(0.25, 3.0);
-        self.gyro_sensitivity = finite_or(self.gyro_sensitivity, 1.0).clamp(0.1, 3.0);
-        for value in [&mut self.horizontal_margin, &mut self.vertical_margin] {
-            *value = finite_or(*value, 0.0).clamp(0.0, 0.12);
-        }
-        self.circle_size = finite_or(self.circle_size, 32.0).clamp(16.0, 64.0);
-        self.custom_buttons.truncate(32);
-        self.custom_buttons
-            .retain(|b| super::CustomButton::valid_token(&b.key));
-        for button in &mut self.custom_buttons {
-            for p in &mut button.layouts {
-                p.sanitize();
-            }
-        }
         for v in &mut self.button_visibility {
             if *v > HIDDEN {
                 *v = FOLLOW_SCHEME;
             }
         }
         for p in self.layouts.iter_mut().flatten() {
+            p.sanitize();
+        }
+        self.custom_buttons.truncate(32);
+        self.custom_buttons
+            .retain(|b| super::CustomButton::valid_token(&b.key));
+        for p in self.custom_buttons.iter_mut().flat_map(|b| &mut b.layouts) {
             p.sanitize();
         }
         for v in [
@@ -370,7 +363,13 @@ impl Settings {
         ] {
             *v = finite_or(*v, 1.0).clamp(0.1, 3.0);
         }
+        self.virtual_mouse_sensitivity = finite_or(self.virtual_mouse_sensitivity, 1.0).clamp(0.25, 3.0);
+        self.gyro_sensitivity = finite_or(self.gyro_sensitivity, 1.0).clamp(0.1, 3.0);
+        for value in [&mut self.horizontal_margin, &mut self.vertical_margin] {
+            *value = finite_or(*value, 0.0).clamp(0.0, 0.12);
+        }
         self.button_scale = finite_or(self.button_scale, 1.0).clamp(0.5, 2.0);
+        self.circle_size = finite_or(self.circle_size, 32.0).clamp(16.0, 64.0);
         self.dynamic_area_x = finite_or(self.dynamic_area_x, 0.25).clamp(0.0, 1.0);
         self.dynamic_area_y = finite_or(self.dynamic_area_y, 1.0).clamp(0.0, 1.0);
     }
@@ -515,16 +514,28 @@ mod tests {
 
     #[test]
     fn missing_bad_or_partial_files_fall_back_to_defaults() {
-        assert_eq!(Settings::load(&temp_file("absent")), Settings::default());
+        let camera_default = |s: &Settings| {
+            assert_eq!(s.custom_buttons.len(), 1);
+            assert_eq!(s.custom_buttons[0].key, "action:key.screenshot");
+        };
+        let absent = Settings::load(&temp_file("absent"));
+        assert_eq!(absent.mode, Settings::default().mode);
+        assert_eq!(absent.layouts, Settings::default().layouts);
+        assert_eq!(absent.button_visibility, Settings::default().button_visibility);
+        camera_default(&absent);
         let file = temp_file("bad");
         std::fs::write(&file, b"{ not json").unwrap();
-        assert_eq!(Settings::load(&file), Settings::default());
+        let bad = Settings::load(&file);
+        assert_eq!(bad.mode, Settings::default().mode);
+        assert_eq!(bad.layouts, Settings::default().layouts);
+        camera_default(&bad);
         std::fs::write(&file, br#"{"mode":"dpad","left_handed":true}"#).unwrap();
         let read = Settings::load(&file);
         std::fs::remove_file(&file).unwrap();
         assert_eq!(read.mode, Mode::Dpad);
         assert!(read.left_handed);
         assert_eq!(read.layouts, Settings::default().layouts);
+        camera_default(&read);
     }
 
     #[test]
@@ -590,6 +601,17 @@ mod tests {
         s.button_scale = 9.0;
         s.sanitize();
         assert_eq!(s.button_scale, 2.0);
+    }
+
+    #[test]
+    fn the_marker_size_defaults_and_stays_in_range() {
+        let mut s: Settings = serde_json::from_str(r#"{"mode":"tap"}"#).unwrap();
+        assert_eq!(s.circle_size, 32.0);
+        for (bad, fixed) in [(f32::NAN, 32.0), (1.0, 16.0), (500.0, 64.0)] {
+            s.circle_size = bad;
+            s.sanitize();
+            assert_eq!(s.circle_size, fixed);
+        }
     }
 
     #[test]

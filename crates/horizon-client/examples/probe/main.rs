@@ -5,11 +5,14 @@
 //! This file only lists the probes, so that adding one reruns no harness: tools/parity.py leaves it out of
 //! their dependencies. How a probe runs is in dispatch.rs.
 extern crate horizon_client_lib as horizon_client;
+#[path = "../../src/test_resources.rs"]
+mod test_resources;
 #[macro_use]
 mod dispatch;
 
 use dispatch::{args, args_os};
 
+mod advancement_predicate_probe;
 mod allay_interaction_fixture;
 mod ambient_fixture;
 mod arrow_probe;
@@ -17,6 +20,7 @@ mod audio_attributes_fixture;
 /// Sound-engine fakes the audio probes share.
 mod audio_common;
 mod auto_jump_probe;
+mod bitmap_advance_fixture;
 mod block_entity_anim_fixture;
 mod block_entity_render_fixture;
 mod block_entity_tickers_fixture;
@@ -38,6 +42,7 @@ mod conversion_tags_fixture;
 mod creative_mining_probe;
 mod creative_search_fixture;
 mod cushion_placement_probe;
+mod dialog_text_hover_probe;
 mod emitter_particles_probe;
 mod enchant_durability_fixture;
 mod enchanting_fixture;
@@ -69,12 +74,15 @@ mod interaction_input_fixture;
 mod lan_probe;
 mod late_entity_pair_fixture;
 mod lava_cauldron_item_fixture;
+mod legacy_owner_cache_fixture;
+mod level_raining_fixture;
 mod light_parity;
 mod lore_tooltip_fixture;
 mod marker_particles_probe;
 mod menu_fixture;
 mod mipmap_probe;
 mod mob_ai_probe;
+mod mob_attribute_nbt_fixture;
 mod mob_attributes_fixture;
 mod music_fixture;
 mod natural_spawn_fixture;
@@ -87,6 +95,7 @@ mod pick_block_data_fixture;
 mod place_recipe_fixture;
 mod player_sync_fixture;
 mod portal_tickets_fixture;
+mod profiler_chart_probe;
 mod raid_fixture;
 mod random_tick_sections_probe;
 mod recipe_book_fixture;
@@ -98,19 +107,23 @@ mod scene_collision_probe;
 mod scene_motion_probe;
 mod scoreboard_fixture;
 mod screen_layout_fixture;
+mod search_tooltip_fixture;
 mod section_mesh_fixture;
 mod server_files_probe;
 mod sheep_dye_fixture;
 mod shulker_bullet_probe;
 mod situational_music_fixture;
+mod skin_debug_override_fixture;
 mod skin_image_fixture;
 mod sound_engine_fixture;
 mod sound_event_fixture;
+mod spawn_chunk_order_fixture;
 mod spawn_rules_fixture;
 mod sprint_probe;
 mod squid_client_probe;
 mod stack_foil_fixture;
 mod stack_mining_probe;
+mod stand_effects_fixture;
 mod storage_menu_fixture;
 mod subtitle_fixture;
 mod tab_list_fixture;
@@ -126,14 +139,17 @@ mod trident_probe;
 mod vehicle_container_fixture;
 mod weather_fixture;
 mod world_border_render_fixture;
+mod world_creation_lifecycle_fixture;
 mod world_options_fixture;
 mod zombie_cure_sound_probe;
 
 probes! {
+    advancement_predicate_probe,
     ambient_fixture,
     arrow_probe,
     audio_attributes_fixture,
     auto_jump_probe,
+    bitmap_advance_fixture,
     block_entity_anim_fixture,
     block_entity_render_fixture,
     block_entity_tickers_fixture,
@@ -147,6 +163,7 @@ probes! {
     squid_client_probe,
     creative_mining_probe,
     stack_mining_probe,
+    stand_effects_fixture,
     cushion_placement_probe,
     cauldron_fixture,
     lava_cauldron_item_fixture,
@@ -193,6 +210,7 @@ probes! {
     menu_fixture,
     mipmap_probe,
     mob_ai_probe,
+    mob_attribute_nbt_fixture,
     mob_attributes_fixture,
     music_fixture,
     natural_spawn_fixture,
@@ -205,6 +223,7 @@ probes! {
     place_recipe_fixture,
     player_sync_fixture,
     portal_tickets_fixture,
+    profiler_chart_probe,
     raid_fixture,
     random_tick_sections_probe,
     recipe_book_fixture,
@@ -215,18 +234,22 @@ probes! {
     scene_collision_probe,
     scene_motion_probe,
     scoreboard_fixture,
+    search_tooltip_fixture,
     screen_layout_fixture,
     section_mesh_fixture,
     server_files_probe,
     situational_music_fixture,
+    skin_debug_override_fixture,
     skin_image_fixture,
     late_entity_pair_fixture,
+    legacy_owner_cache_fixture,
     sheep_dye_fixture,
     shulker_bullet_probe,
     allay_interaction_fixture,
     entity_sound_packet_fixture,
     sound_engine_fixture,
     sound_event_fixture,
+    spawn_chunk_order_fixture,
     spawn_rules_fixture,
     sprint_probe,
     storage_menu_fixture,
@@ -237,6 +260,7 @@ probes! {
     tooltip_display_fixture,
     text_display_fixture,
     text_display_render_fixture,
+    dialog_text_hover_probe,
     trading_fixture,
     trade_components_probe,
     trident_probe,
@@ -244,6 +268,8 @@ probes! {
     stack_foil_fixture,
     vehicle_container_fixture,
     weather_fixture,
+    level_raining_fixture,
     world_border_render_fixture,
+    world_creation_lifecycle_fixture,
     world_options_fixture,
 }

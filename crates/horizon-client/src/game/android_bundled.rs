@@ -205,3 +205,66 @@ pub(super) fn reset() {
     official_recipes::set_viewer(None);
     smartf3_native::reset();
 }
+
+/// Compatibility helpers the bundled modules and the voice chat call, matching
+/// the old native-mod helpers on their mod data and keys.
+impl Game<'_> {
+    pub(super) fn native_on(&self, mod_id: &str) -> bool {
+        !self.settings.mods.disabled.contains(mod_id)
+    }
+    pub(super) fn native_mod_key(&self, mod_id: &str, name: &str, default: &str) -> String {
+        self.settings
+            .mods
+            .keys
+            .get(mod_id)
+            .and_then(|k| k.get(name))
+            .map_or(default, String::as_str)
+            .to_owned()
+    }
+    pub(super) fn native_setting(&self, mod_id: &str, key: &str) -> Option<String> {
+        let path = self.native_data_dir(mod_id).join(key);
+        std::fs::read_to_string(path)
+            .ok()
+            .map(|v| v.trim().to_owned())
+    }
+    pub(super) fn native_set_setting(&self, mod_id: &str, key: &str, value: &str) {
+        let dir = self.native_data_dir(mod_id);
+        let _ = std::fs::create_dir_all(&dir)
+            .and_then(|()| std::fs::write(dir.join(key), value));
+    }
+    pub(super) fn native_playing(&self) -> bool {
+        self.screen == crate::game::Screen::Playing
+            && self.title.is_none()
+            && self.sign_edit.is_none()
+            && self.book.is_none()
+    }
+    pub(super) fn native_give(&mut self, item: &str, count: u32) -> Result<(), String> {
+        self.recipe_give(item, count)
+    }
+    pub(super) fn native_known_recipes(&mut self) -> std::sync::Arc<[i32]> {
+        if self.player.is_none() {
+            return std::sync::Arc::from([]);
+        }
+        self.known_displays()
+    }
+    pub(super) fn native_place_recipe(&mut self, book_id: i32, all: bool) -> Result<(), String> {
+        self.recipe_place(book_id, all)
+    }
+    pub(super) fn native_panel_items(
+        &mut self,
+        mod_id: &str,
+        items: Vec<crate::game::native_hooks::NativeStack>,
+    ) {
+        let items = items
+            .into_iter()
+            .filter_map(|s| {
+                Some(mod_api::Stack {
+                    item: mod_api::__private::item_key(&s.item)?,
+                    count: s.count,
+                    components: s.components,
+                })
+            })
+            .collect();
+        self.panel_items(mod_id, items);
+    }
+}

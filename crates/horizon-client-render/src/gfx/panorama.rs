@@ -1,16 +1,20 @@
 //! Vanilla 26.3's CubeMapTexture and CubeMap, separate from the pixel-filtered GUI atlas.
-use crate::{Result, hud::decode_bytes};
+use crate::{Result, hud::decode_cache::decode_cached};
 use glam::Mat4;
-use std::{
-    path::Path,
-    sync::{Arc, Mutex},
-};
-use wgpu::util::DeviceExt;
+use horizon_assets::resource_source::ResourceSource;
+use std::sync::{Arc, Mutex};
 
 /// Native cube order: +X, -X, +Y, -Y, +Z, -Z (CubeMapTexture.SUFFIXES).
 const FACE_ORDER: [u8; 6] = [1, 3, 5, 4, 0, 2];
 /// Where the cube's faces live in a resource root.
 const BACKGROUND: &str = "assets/minecraft/textures/gui/title/background";
+/// Upper bound per panorama face side before assembling all 6 faces in memory
+/// (6 * 4096 * 4096 * 4 = 384 MiB max).
+const MAX_PANORAMA_FACE_SIDE: u32 = 4096;
+
+fn cube_extent_within_limit(face_size: u32, max_2d: u32) -> bool {
+    face_size > 0 && face_size <= max_2d
+}
 
 /// The title screen's six faces. The cube is on the GPU only while the title
 /// screen shows, and its texels are decoded from the faces' files each time it
@@ -27,13 +31,13 @@ pub struct Faces {
 }
 
 impl Faces {
-    /// The title artwork of `root` (the packs' overlay) over `defaults` (the
+    /// The title artwork of `root` (the active resource source) over `defaults` (the
     /// game's own resources). `CubeMapTexture` registers each face with the
     /// resource manager, which takes the topmost pack that has it: a pack that
     /// leaves a face alone keeps vanilla's, and only a cube no layer completes
     /// falls back to the grey placeholder that an installation without the
     /// imported panorama shows.
-    pub fn load(root: &Path, defaults: &Path) -> Self {
+    pub fn load(root: &ResourceSource, defaults: &ResourceSource) -> Self {
         let faces = Self::try_load(root, defaults).unwrap_or_else(|error| {
             log::warn!(
                 "Horizon: no title panorama ({error}); prepare the game again in the launcher \
@@ -103,18 +107,22 @@ impl Faces {
         }
     }
 
-    fn try_load(root: &Path, defaults: &Path) -> Result<Self> {
+    fn try_load(root: &ResourceSource, defaults: &ResourceSource) -> Result<Self> {
         let mut size = 0;
         let mut files = Vec::with_capacity(FACE_ORDER.len());
         let mut texels = Vec::new();
         for face in FACE_ORDER {
-            let (path, file, (w, h, data)) = load_face(root, defaults, face)?;
-            if w != h || (size != 0 && w != size) {
+            let (path, file, (w, h, data)) = load_face(root, defaults, face, size)?;
+            if w == 0 || w > MAX_PANORAMA_FACE_SIDE {
                 return Err(format!(
-                    "{}: panorama faces must be equally sized squares",
-                    path.display()
+                    "{path}: panorama face {w}x{h} exceeds {MAX_PANORAMA_FACE_SIDE}px limit"
                 )
                 .into());
+            }
+            if w != h || (size != 0 && w != size) {
+                return Err(
+                    format!("{}: panorama faces must be equally sized squares", path).into(),
+                );
             }
             size = w;
             // CubeMapTexture copies each original image with flipY=true. Keep every texel.
@@ -164,7 +172,7 @@ fn decode_faces(files: &[Vec<u8>]) -> Result<(u32, Vec<u8>)> {
     let decoded: Vec<_> = std::thread::scope(|scope| {
         let threads: Vec<_> = files
             .iter()
-            .map(|file| scope.spawn(|| decode_bytes(file).map_err(|e| e.to_string())))
+            .map(|file| scope.spawn(|| decode_cached(file).map_err(|e| e.to_string())))
             .collect();
         threads
             .into_iter()
@@ -182,8 +190,18 @@ fn decode_faces(files: &[Vec<u8>]) -> Result<(u32, Vec<u8>)> {
             .into());
         }
         if size == 0 {
+            if w == 0 || w > MAX_PANORAMA_FACE_SIDE {
+                return Err(format!(
+                    "panorama_{face}.png: panorama face {w}x{h} exceeds {MAX_PANORAMA_FACE_SIDE}px limit"
+                )
+                .into());
+            }
             size = w;
-            texels.reserve_exact((w * w * 4) as usize * files.len());
+            let bytes = usize::try_from(u64::from(w) * u64::from(w) * 4)
+                .ok()
+                .and_then(|face_bytes| face_bytes.checked_mul(files.len()))
+                .ok_or("panorama cube size overflows memory")?;
+            texels.reserve_exact(bytes);
         }
         // CubeMapTexture copies each original image with flipY=true. Keep every texel.
         for row in data.chunks_exact((w * 4) as usize).rev() {
@@ -193,39 +211,39 @@ fn decode_faces(files: &[Vec<u8>]) -> Result<(u32, Vec<u8>)> {
     Ok((size, texels))
 }
 
-/// `panorama_{face}.png` from the first layer that has one, with the path it
-/// came from, its file and its decoded image. Reading a face that no layer
-/// provides fails naming every path tried, so a report of a missing panorama
-/// says where the game looked.
-#[allow(clippy::type_complexity)]
+/// The first readable panorama face, its resource name, bytes and decoded image.
+/// A missing face reports the resource name and every layer tried.
 fn load_face(
-    root: &Path,
-    defaults: &Path,
+    root: &ResourceSource,
+    defaults: &ResourceSource,
     face: u8,
-) -> Result<(std::path::PathBuf, Vec<u8>, (u32, u32, Vec<u8>))> {
-    let name = format!("panorama_{face}.png");
-    let mut tried: Vec<(std::path::PathBuf, String)> = Vec::new();
-    for layer in [root, defaults] {
-        let path = layer.join(BACKGROUND).join(&name);
-        // A vanilla-only installation loads one root twice.
-        if tried.first().is_some_and(|(seen, _)| *seen == path) {
-            continue;
-        }
-        let read = std::fs::read(&path)
+    expected_size: u32,
+) -> Result<(String, Vec<u8>, (u32, u32, Vec<u8>))> {
+    let name = format!("{BACKGROUND}/panorama_{face}.png");
+    let mut tried = Vec::new();
+    for (index, layer) in [root, defaults].into_iter().enumerate() {
+        let read = layer
+            .read(&name)
             .map_err(|e| e.to_string())
             .and_then(|file| {
-                let image = decode_bytes(&file).map_err(|e| e.to_string())?;
+                if let Some((w, h)) = crate::hud::png_bytes_size(&file) {
+                    if w == 0 || w > MAX_PANORAMA_FACE_SIDE {
+                        return Err(format!(
+                            "panorama face {w}x{h} exceeds {MAX_PANORAMA_FACE_SIDE}px limit"
+                        ));
+                    }
+                    if w != h || (expected_size != 0 && w != expected_size) {
+                        return Err("panorama faces must be equally sized squares".into());
+                    }
+                }
+                let image = decode_cached(&file).map_err(|e| e.to_string())?;
                 Ok((file, image))
             });
         match read {
-            Ok((file, image)) => return Ok((path, file, image)),
-            Err(error) => tried.push((path, error)),
+            Ok((file, image)) => return Ok((name, file, image)),
+            Err(error) => tried.push(format!("layer {index} {name}: {error}")),
         }
     }
-    let tried: Vec<String> = tried
-        .iter()
-        .map(|(path, error)| format!("{}: {error}", path.display()))
-        .collect();
     Err(tried.join("; ").into())
 }
 
@@ -387,13 +405,33 @@ impl Panorama {
     }
 
     fn cube(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::BindGroup {
-        let texture = device.create_texture_with_data(
+        let max_2d = device.limits().max_texture_dimension_2d;
+        let (cube_size, fallback_texels);
+        let texels = if cube_extent_within_limit(self.faces.size, max_2d) {
+            cube_size = self.faces.size;
+            fallback_texels = None;
+            self.faces.texels()
+        } else {
+            log::warn!(
+                "Horizon: panorama face {}px exceeds device limit {max_2d}px; using 1x1 fallback",
+                self.faces.size
+            );
+            if let Ok(mut decoded) = self.faces.decoded.lock() {
+                *decoded = None;
+            }
+            cube_size = 1;
+            fallback_texels = Some([96u8, 110, 111, 255].repeat(6));
+            Vec::new()
+        };
+        let data = fallback_texels.as_deref().unwrap_or(&texels);
+        let texture = super::upload::create_texture_with_data(
+            device,
             queue,
             &wgpu::TextureDescriptor {
                 label: Some("Title panorama cube"),
                 size: wgpu::Extent3d {
-                    width: self.faces.size,
-                    height: self.faces.size,
+                    width: cube_size,
+                    height: cube_size,
                     depth_or_array_layers: 6,
                 },
                 mip_level_count: 1,
@@ -402,9 +440,9 @@ impl Panorama {
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
+                texture_binding_view_dimension: Some(wgpu::TextureViewDimension::Cube),
             },
-            wgpu::util::TextureDataOrder::LayerMajor,
-            &self.faces.texels(),
+            data,
         );
         let view = texture.create_view(&wgpu::TextureViewDescriptor {
             dimension: Some(wgpu::TextureViewDimension::Cube),
@@ -538,6 +576,211 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "daily"]
+    fn original_resolution_texels_and_vanilla_cube_orientation_are_preserved() {
+        let f = Fixture::new(1024);
+        let faces = Faces::try_load(
+            &ResourceSource::directory(f.0.clone()),
+            &ResourceSource::directory(f.0.clone()),
+        )
+        .unwrap();
+        assert_eq!(faces.size, 1024);
+        // The texels decoded while loading, then decoded again for the next cube.
+        let (loaded, again) = (faces.texels(), faces.texels());
+        assert_eq!(loaded, again);
+        assert_eq!(again.len(), 6 * 1024 * 1024 * 4);
+        // CubeMapTexture's actual layer suffixes, with each source row flipped vertically.
+        for (layer, source_face) in [1, 3, 5, 4, 0, 2].into_iter().enumerate() {
+            for y in 0..1024 {
+                for x in 0..1024 {
+                    let at = ((layer * 1024 + y) * 1024 + x) * 4;
+                    assert_eq!(
+                        again[at..at + 4],
+                        [source_face, (x % 251) as u8, ((1023 - y) % 253) as u8, 255]
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn placeholders_load_and_incomplete_or_mismatched_cubes_fall_back() {
+        let f = Fixture::new(1);
+        assert_eq!(
+            Faces::try_load(
+                &ResourceSource::directory(f.0.clone()),
+                &ResourceSource::directory(f.0.clone())
+            )
+            .unwrap()
+            .size,
+            1
+        );
+        f.write(5, 2, 1);
+        assert!(
+            Faces::try_load(
+                &ResourceSource::directory(f.0.clone()),
+                &ResourceSource::directory(f.0.clone())
+            )
+            .unwrap_err()
+            .to_string()
+            .contains("equally sized squares")
+        );
+        let fallback = Faces::load(
+            &ResourceSource::directory(f.0.clone()),
+            &ResourceSource::directory(f.0.clone()),
+        );
+        assert_eq!(fallback.texels(), [96, 110, 111, 255].repeat(6));
+        f.write(5, 2, 2);
+        assert!(
+            Faces::try_load(
+                &ResourceSource::directory(f.0.clone()),
+                &ResourceSource::directory(f.0.clone())
+            )
+            .is_err()
+        );
+        fs::remove_file(f.background().join("panorama_5.png")).unwrap();
+        assert!(
+            Faces::try_load(
+                &ResourceSource::directory(f.0.clone()),
+                &ResourceSource::directory(f.0.clone())
+            )
+            .is_err()
+        );
+        assert_eq!(
+            Faces::load(
+                &ResourceSource::directory(f.0.clone()),
+                &ResourceSource::directory(f.0.clone())
+            )
+            .size,
+            1
+        );
+    }
+
+    #[test]
+    fn a_pack_without_a_face_keeps_vanillas_and_its_own_face_wins() {
+        let vanilla = Fixture::new(4);
+        // A pack that replaces one face of the cube: the other five are
+        // still the game's, as the bottom of the pack stack provides them.
+        let pack = Fixture::bare();
+        pack.write(2, 4, 4);
+        let faces = Faces::try_load(
+            &ResourceSource::directory(pack.0.clone()),
+            &ResourceSource::directory(vanilla.0.clone()),
+        )
+        .unwrap();
+        assert_eq!(faces.size, 4);
+        let texels = faces.texels();
+        assert_eq!(texels.len(), 6 * 4 * 4 * 4);
+        // Each face's red channel is its index (`face` above), and the cube
+        // holds them in FACE_ORDER: layer 5 is face 2, the pack's, and layer 4
+        // is face 0, which only the game's resources have.
+        let red = |layer: usize, texel: usize| texels[(layer * 16 + texel) * 4];
+        assert_eq!(red(5, 0), 2);
+        assert_eq!(red(4, 0), 0);
+    }
+
+    #[test]
+    fn a_missing_cube_names_every_path_it_tried() {
+        let vanilla = Fixture::bare();
+        let pack = Fixture::bare();
+        let error = Faces::try_load(
+            &ResourceSource::directory(pack.0.clone()),
+            &ResourceSource::directory(vanilla.0.clone()),
+        )
+        .unwrap_err()
+        .to_string();
+        for layer in 0..2 {
+            assert!(
+                error.contains(&format!("layer {layer} {BACKGROUND}/panorama_1.png")),
+                "{error}"
+            );
+        }
+        // No layer completes the cube: the one-pixel grey placeholder, and the
+        // window still has a title.
+        let fallback = Faces::load(
+            &ResourceSource::directory(pack.0.clone()),
+            &ResourceSource::directory(vanilla.0.clone()),
+        );
+        assert_eq!((fallback.size, fallback.texels().len()), (1, 24));
+    }
+
+    #[test]
+    fn archive_faces_survive_removal_and_decode_again_without_extraction() {
+        use std::io::Write;
+        let vanilla = Fixture::new(2);
+        let pack = Fixture::bare();
+        let jar = pack.0.join("panorama.jar");
+        let mut writer = zip::ZipWriter::new(fs::File::create(&jar).unwrap());
+        for face in 0..6 {
+            let name = format!("{BACKGROUND}/panorama_{face}.png");
+            writer
+                .start_file(&name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            writer
+                .write_all(&fs::read(vanilla.0.join(&name)).unwrap())
+                .unwrap();
+        }
+        writer.finish().unwrap();
+        let source = ResourceSource::archive(&jar).unwrap();
+        // No directory contains the archive's faces when the consumer loads.
+        fs::remove_dir_all(vanilla.background()).unwrap();
+        let faces =
+            Faces::try_load(&source, &ResourceSource::directory(vanilla.0.clone())).unwrap();
+        fs::remove_file(&jar).unwrap();
+        let loaded = faces.texels();
+        assert_eq!(loaded.len(), 6 * 2 * 2 * 4);
+        assert_eq!(faces.texels(), loaded);
+        assert_eq!(fs::read_dir(pack.background()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn cube_shader_validates() {
+        let module = naga::front::wgsl::parse_str(include_str!("panorama.wgsl")).unwrap();
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .unwrap();
+    }
+
+    #[test]
+    fn vanilla_camera_centres_the_positive_z_face_and_pitches_ten_degrees() {
+        let straight = projection(1920, 1080, 0.0, 0.0) * glam::Vec4::new(0.0, 0.0, 1.0, 1.0);
+        assert!((straight.x / straight.w).abs() < 1e-6);
+        assert!((straight.y / straight.w).abs() < 1e-6);
+        assert!(straight.w > 0.0);
+        let pitched = projection(1920, 1080, 0.0, 10.0) * glam::Vec4::new(0.0, 0.0, 1.0, 1.0);
+        let expected_y = 10.0f32.to_radians().tan() / 42.5f32.to_radians().tan();
+        assert!((pitched.y / pitched.w - expected_y).abs() < 1e-6);
+    }
+
+    #[test]
+    fn cube_extent_respects_device_limit() {
+        assert!(!cube_extent_within_limit(0, 8192));
+        assert!(cube_extent_within_limit(1024, 8192));
+        assert!(cube_extent_within_limit(2048, 2048));
+        assert!(!cube_extent_within_limit(4096, 2048));
+    }
+
+    #[test]
+    fn oversized_panorama_header_is_rejected_before_decoding() {
+        let f = Fixture::new(1);
+        fs::write(
+            f.background().join("panorama_1.png"),
+            crate::hud::claimed_size_png(MAX_PANORAMA_FACE_SIDE + 1, MAX_PANORAMA_FACE_SIDE + 1),
+        )
+        .unwrap();
+        let error = Faces::try_load(
+            &ResourceSource::directory(f.0.clone()),
+            &ResourceSource::directory(f.0.clone()),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("exceeds"), "{error}");
+    }
+
+    #[test]
     fn reduced_panorama_preserves_face_order_and_colours() {
         let faces = Faces {
             size: 4,
@@ -564,104 +807,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn original_resolution_texels_and_vanilla_cube_orientation_are_preserved() {
-        let f = Fixture::new(1024);
-        let faces = Faces::try_load(&f.0, &f.0).unwrap();
-        assert_eq!(faces.size, 1024);
-        // The texels decoded while loading, then decoded again for the next cube.
-        let (loaded, again) = (faces.texels(), faces.texels());
-        assert_eq!(loaded, again);
-        assert_eq!(again.len(), 6 * 1024 * 1024 * 4);
-        // CubeMapTexture's actual layer suffixes, with each source row flipped vertically.
-        for (layer, source_face) in [1, 3, 5, 4, 0, 2].into_iter().enumerate() {
-            for y in 0..1024 {
-                for x in 0..1024 {
-                    let at = ((layer * 1024 + y) * 1024 + x) * 4;
-                    assert_eq!(
-                        again[at..at + 4],
-                        [source_face, (x % 251) as u8, ((1023 - y) % 253) as u8, 255]
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn placeholders_load_and_incomplete_or_mismatched_cubes_fall_back() {
-        let f = Fixture::new(1);
-        assert_eq!(Faces::try_load(&f.0, &f.0).unwrap().size, 1);
-        f.write(5, 2, 1);
-        assert!(
-            Faces::try_load(&f.0, &f.0)
-                .unwrap_err()
-                .to_string()
-                .contains("equally sized squares")
-        );
-        let fallback = Faces::load(&f.0, &f.0);
-        assert_eq!(fallback.texels(), [96, 110, 111, 255].repeat(6));
-        f.write(5, 2, 2);
-        assert!(Faces::try_load(&f.0, &f.0).is_err());
-        fs::remove_file(f.background().join("panorama_5.png")).unwrap();
-        assert!(Faces::try_load(&f.0, &f.0).is_err());
-        assert_eq!(Faces::load(&f.0, &f.0).size, 1);
-    }
-
-    #[test]
-    fn a_pack_without_a_face_keeps_vanillas_and_its_own_face_wins() {
-        let vanilla = Fixture::new(4);
-        // A pack that replaces one face of the cube: the other five are
-        // still the game's, as the bottom of the pack stack provides them.
-        let pack = Fixture::bare();
-        pack.write(2, 4, 4);
-        let faces = Faces::try_load(&pack.0, &vanilla.0).unwrap();
-        assert_eq!(faces.size, 4);
-        let texels = faces.texels();
-        assert_eq!(texels.len(), 6 * 4 * 4 * 4);
-        // Each face's red channel is its index (`face` above), and the cube
-        // holds them in FACE_ORDER: layer 5 is face 2, the pack's, and layer 4
-        // is face 0, which only the game's resources have.
-        let red = |layer: usize, texel: usize| texels[(layer * 16 + texel) * 4];
-        assert_eq!(red(5, 0), 2);
-        assert_eq!(red(4, 0), 0);
-    }
-
-    #[test]
-    fn a_missing_cube_names_every_path_it_tried() {
-        let vanilla = Fixture::bare();
-        let pack = Fixture::bare();
-        let error = Faces::try_load(&pack.0, &vanilla.0)
-            .unwrap_err()
-            .to_string();
-        for root in [&pack, &vanilla] {
-            let path = root.background().join("panorama_1.png");
-            assert!(error.contains(&path.display().to_string()), "{error}");
-        }
-        // No layer completes the cube: the one-pixel grey placeholder, and the
-        // window still has a title.
-        let fallback = Faces::load(&pack.0, &vanilla.0);
-        assert_eq!((fallback.size, fallback.texels().len()), (1, 24));
-    }
-
-    #[test]
-    fn cube_shader_validates() {
-        let module = naga::front::wgsl::parse_str(include_str!("panorama.wgsl")).unwrap();
-        naga::valid::Validator::new(
-            naga::valid::ValidationFlags::all(),
-            naga::valid::Capabilities::all(),
-        )
-        .validate(&module)
-        .unwrap();
-    }
-
-    #[test]
-    fn vanilla_camera_centres_the_positive_z_face_and_pitches_ten_degrees() {
-        let straight = projection(1920, 1080, 0.0, 0.0) * glam::Vec4::new(0.0, 0.0, 1.0, 1.0);
-        assert!((straight.x / straight.w).abs() < 1e-6);
-        assert!((straight.y / straight.w).abs() < 1e-6);
-        assert!(straight.w > 0.0);
-        let pitched = projection(1920, 1080, 0.0, 10.0) * glam::Vec4::new(0.0, 0.0, 1.0, 1.0);
-        let expected_y = 10.0f32.to_radians().tan() / 42.5f32.to_radians().tan();
-        assert!((pitched.y / pitched.w - expected_y).abs() < 1e-6);
-    }
 }

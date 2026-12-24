@@ -13,6 +13,7 @@ use std::{
 
 fn kind(eye_height: f64) -> Arc<MobType> {
     Arc::new(MobType {
+        shadow: None,
         id: "minecraft:zombie_villager".into(),
         species: Species::ZombieVillager,
         width: 0.6,
@@ -30,8 +31,10 @@ fn kind(eye_height: f64) -> Arc<MobType> {
         armor_toughness: 0.0,
         knockback_resistance: 0.0,
         jump_strength: 0.42,
+        spawn_reinforcements: 0.0,
         attributes: Arc::default(),
         item_stack_limits: Arc::default(),
+        attribute_bounds: Default::default(),
         gravity: 0.08,
         safe_fall_distance: 3.0,
         fall_damage_multiplier: 1.0,
@@ -39,6 +42,8 @@ fn kind(eye_height: f64) -> Arc<MobType> {
         water_slowdown: 0.8,
         air_speed: 0.02,
         baby_scale: 0.5,
+        always_baby: false,
+        experience_multiplier: 1.0,
         head_rot_speed: 10.0,
         max_head_x_rot: 40.0,
         max_head_y_rot: 75.0,
@@ -55,9 +60,10 @@ fn kind(eye_height: f64) -> Arc<MobType> {
         brain: Brain::Passive,
         anim: Anim::Zombie,
         sounds: [""; 3],
-        step_sound: None,
+        sound_overrides: Default::default(),
         food: Arc::default(),
         tempt: Arc::default(),
+        passenger_attachments: Vec::new(),
     })
 }
 

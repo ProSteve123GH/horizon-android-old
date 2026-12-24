@@ -3,7 +3,8 @@
 //! (difficulty, the default game mode, the whitelist) and through its management settings (the message of the
 //! day, the player limit) at once; the rest applies at the next start.
 
-use crate::{api::Client, config, engine};
+use crate::{api::Client, engine};
+use horizon_server_launch::config;
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, path::Path};
 
@@ -103,12 +104,29 @@ pub fn parse_change(
         .split_once('.')
         .ok_or_else(|| format!("{key:?}: name a setting as section.name, like server.port"))?;
     let text = text.trim();
+    // `[engine] parallel_tick` is the one setting that is a boolean or a word (`true`, `false`,
+    // `"auto"`), so its own type says nothing about what it takes (config.rs, `ParallelTick`).
+    if (section, field) == ("engine", "parallel_tick") {
+        let value = match text {
+            "true" | "on" | "yes" => toml::Value::Boolean(true),
+            "false" | "off" | "no" => toml::Value::Boolean(false),
+            "auto" => toml::Value::String("auto".into()),
+            _ => {
+                return Err(format!(
+                    "{key} is {text:?}: use true, false or auto (auto: the game decides)"
+                ));
+            }
+        };
+        return Ok((section.to_owned(), field.to_owned(), value));
+    }
     let value = if section == "properties" {
         config::loose_value(text)
     } else {
         let like = current
             .get(section)
-            .and_then(|s| s.get(field))
+            .and_then(|s| lookup_field(s, field))
+            .cloned()
+            .or_else(|| optional_setting_type(section, field))
             .ok_or_else(|| {
                 format!("{key} is not a setting (`horizon-server config` lists them)")
             })?;
@@ -137,20 +155,82 @@ pub fn parse_change(
     Ok((section.to_owned(), field.to_owned(), value))
 }
 
-/// The values vanilla uses for the numbers it clamps (`ChunkMap` keeps both distances within 2 to 32).
-fn range(section: &str, field: &str) -> Option<std::ops::RangeInclusive<i64>> {
+/// Looks up a flat key or one-level nested subtable key (`sub.leaf`) inside a section table.
+fn lookup_field<'a>(section_val: &'a toml::Value, field: &str) -> Option<&'a toml::Value> {
+    if let Some(direct) = section_val.get(field) {
+        return Some(direct);
+    }
+    let (sub, leaf) = field.split_once('.')?;
+    section_val.get(sub)?.get(leaf)
+}
+
+/// Type prototypes for optional settings omitted from the serialized default table
+/// (`skip_serializing_if`), so `config set` accepts them on a default `server.toml`.
+fn optional_setting_type(section: &str, field: &str) -> Option<toml::Value> {
     match (section, field) {
-        ("server", "view_distance" | "simulation_distance") => Some(2..=32),
-        ("server", "max_view_distance") => Some(0..=32),
+        ("entities", "despawn_range_hard" | "despawn_range_soft") => Some(toml::Value::Integer(0)),
+        (
+            "entities",
+            "spawn_limits.monster"
+            | "spawn_limits.creature"
+            | "spawn_limits.ambient"
+            | "spawn_limits.axolotls"
+            | "spawn_limits.underground_water_creature"
+            | "spawn_limits.water_creature"
+            | "spawn_limits.water_ambient",
+        ) => Some(toml::Value::Integer(0)),
+        (
+            "exploits",
+            "disable_rail_duplication"
+            | "disable_carpet_duplication"
+            | "disable_gravity_block_duplication"
+            | "disable_tnt_duplication"
+            | "disable_vanilla_chunk_loaders",
+        ) => Some(toml::Value::Boolean(false)),
+        ("virtual_operator", "enabled") => Some(toml::Value::Boolean(false)),
+        ("virtual_operator", "name" | "uuid") => Some(toml::Value::String(String::new())),
+        ("virtual_operator", "log_capacity") => Some(toml::Value::Integer(0)),
+        _ => None,
+    }
+}
+
+/// The values vanilla uses for the numbers it clamps (`ChunkMap.setServerViewDistance` keeps the view
+/// distance within 2 to 32). The simulation distance has no clamp in vanilla: 0 and 1 tick less than 2, and
+/// past 32 the tickets reach no further.
+pub(crate) fn range(section: &str, field: &str) -> Option<std::ops::RangeInclusive<i64>> {
+    match (section, field) {
+        ("server", "view_distance") => Some(2..=32),
+        ("server", "simulation_distance") => Some(0..=32),
+        // Horizon's own far ring has no vanilla bound: the server owner picks it (the game reads an int).
+        ("server", "max_view_distance") => Some(0..=i64::from(i32::MAX)),
+        ("server", "max_viewed_loaded_chunks" | "max_viewed_ticking_chunks") => Some(0..=65536),
+        (
+            "server",
+            "max_viewed_loaded_chunks_per_level" | "max_viewed_ticking_chunks_per_level",
+        ) => Some(0..=1_048_576),
         ("server", "max_players") => Some(1..=1000),
-        ("backups", "keep") => Some(1..=1000),
+        ("backups", "keep") => Some(config::BACKUPS_KEEP),
+        ("backups", "replaced_keep") => Some(config::BACKUPS_REPLACED_KEEP),
+        ("entities", "despawn_range_hard") => Some(1..=128),
+        ("entities", "despawn_range_soft") => Some(1..=127),
+        (
+            "entities",
+            "spawn_limits.monster"
+            | "spawn_limits.creature"
+            | "spawn_limits.ambient"
+            | "spawn_limits.axolotls"
+            | "spawn_limits.underground_water_creature"
+            | "spawn_limits.water_creature"
+            | "spawn_limits.water_ambient",
+        ) => Some(0..=i64::from(config::MAX_SPAWN_LIMIT)),
+        ("virtual_operator", "log_capacity") => Some(16..=4096),
         _ => None,
     }
 }
 
 /// The control line that applies a setting to a running game, if there is a way to: a console command, or the
-/// management setting (`serversettings/motd/set`, `serversettings/max_players/set`) that the management
-/// protocol uses; `Some("")` for the settings the supervisor itself reads every time (backups, updates).
+/// management setting (`serversettings/motd/set` and the like) that the management protocol uses;
+/// `Some("")` for the settings the supervisor itself reads every time (backups, updates).
 pub fn live_line(section: &str, field: &str, value: &toml::Value) -> Option<String> {
     let setting = |name: &str, value: Value| {
         let request = json!({ "method": format!("serversettings/{name}/set"), "value": value });
@@ -159,7 +239,11 @@ pub fn live_line(section: &str, field: &str, value: &toml::Value) -> Option<Stri
     };
     match (section, field, value) {
         ("server", "motd", toml::Value::String(text)) => setting("motd", json!(text)),
-        ("server", "max_players", toml::Value::Integer(n)) => setting("max_players", json!(n)),
+        (
+            "server",
+            "max_players" | "view_distance" | "simulation_distance",
+            toml::Value::Integer(n),
+        ) => setting(field, json!(n)),
         _ => live_command(section, field, value).map(|line| {
             if line.is_empty() {
                 line
@@ -239,7 +323,7 @@ pub fn apply(
     outcome.running = true;
     for (section, field, value) in &parsed {
         let key = format!("{section}.{field}");
-        let unchanged = current.get(section).and_then(|s| s.get(field)) == Some(value);
+        let unchanged = current.get(section).and_then(|s| lookup_field(s, field)) == Some(value);
         match live_line(section, field, value) {
             _ if unchanged => {}
             Some(line) if line.is_empty() => outcome.applied.push(key),
@@ -255,21 +339,34 @@ pub fn apply(
 pub fn changeable_remotely(key: &str) -> bool {
     // Checked as written, but applied trimmed (parse_change): a key with any space in it,
     // " engine.path" for one, would pass here as another section and be written as itself.
-    if key.chars().any(|c| c.is_whitespace() || c.is_control()) {
+    // A `=` is refused too: "{key}={value}" is split at the first one, so "anticheat.strikes="
+    // would be judged as the field `strikes=` and applied as the refused `anticheat.strikes`.
+    if key
+        .chars()
+        .any(|c| c.is_whitespace() || c.is_control() || c == '=')
+    {
         return false;
     }
     let (section, field) = key.split_once('.').unwrap_or((key, ""));
     !matches!(section, "engine" | "panel" | "api" | "discord")
+        // Selecting a backup directory is local server administration, not a remote API setting.
+        && !(section == "backups" && field == "path")
+        // Files the game writes to.
+        && !(matches!(section, "anticheat" | "antidupe") && matches!(field, "log" | "strikes"))
         && !(section == "properties"
             && (field.starts_with("rcon.")
                 || field.starts_with("management-server-")
                 || matches!(field, "enable-rcon" | "enable-query" | "query.port")))
 }
 
-/// The settings as JSON, the API's token and the Discord webhook hidden.
+/// The settings as JSON, the API's secrets and the Discord webhook hidden.
 pub fn shown(dir: &Path) -> Result<Value, String> {
     let mut table = toml::Table::try_from(config::Config::load(dir)?).map_err(|e| e.to_string())?;
-    for (section, field) in [("api", "token"), ("discord", "webhook")] {
+    for (section, field) in [
+        ("api", "token"),
+        ("api", "tls_keystore_password"),
+        ("discord", "webhook"),
+    ] {
         if let Some(secret) = table
             .get_mut(section)
             .and_then(|a| a.get_mut(field))
@@ -295,11 +392,55 @@ mod tests {
             " properties.enable-rcon",
             "properties. rcon.password",
             "panel\n.allow_public",
+            "anticheat.log",
+            "anticheat.strikes",
+            "anticheat.strikes=",
+            "antidupe.log",
+            "engine.path=x",
+            "properties.rcon.password=",
+            "backups.path",
+            " backups.path",
         ] {
             assert!(!changeable_remotely(key), "{key:?}");
         }
         assert!(changeable_remotely("world.difficulty"));
         assert!(changeable_remotely("properties.motd"));
+        assert!(changeable_remotely("anticheat.alerts"));
+        assert!(changeable_remotely("antidupe.alerts"));
+    }
+
+    #[test]
+    fn backups_keep_zero_is_refused() {
+        let table = toml::Table::try_from(config::Config::default()).unwrap();
+        assert!(parse_change(&table, "backups.keep=0").is_err());
+        assert!(parse_change(&table, "backups.replaced_keep=1001").is_err());
+        assert!(parse_change(&table, "backups.replaced_keep=0").is_ok());
+    }
+
+    #[test]
+    fn backups_path_is_saved_and_applies_live() {
+        let dir = std::env::temp_dir().join(format!(
+            "horizon-server-backup-path-setting-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(config::FILE), config::TEMPLATE).unwrap();
+        let outcome = apply(
+            &dir,
+            &["backups.path=/mnt/hdd/backups"],
+            Some(&|_: &str| false),
+        )
+        .unwrap();
+        assert_eq!(outcome.saved, ["backups.path"]);
+        assert_eq!(outcome.applied, ["backups.path"]);
+        assert!(outcome.restart.is_empty());
+        assert_eq!(
+            config::Config::load(&dir).unwrap().backups.path,
+            "/mnt/hdd/backups"
+        );
+        assert!(shown(&dir).unwrap()["backups"]["path"] == "/mnt/hdd/backups");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     fn table() -> toml::Table {
@@ -325,6 +466,11 @@ mod tests {
             parse_change(&t, "server.motd= Friends only ").unwrap().2,
             toml::Value::String("Friends only".into())
         );
+        // Vanilla clamps the view distance only: a simulation distance of 1 is kept.
+        assert_eq!(
+            parse_change(&t, "server.simulation_distance=1").unwrap().2,
+            toml::Value::Integer(1)
+        );
         assert_eq!(
             parse_change(&t, "properties.spawn-protection=0").unwrap(),
             (
@@ -333,8 +479,16 @@ mod tests {
                 toml::Value::Integer(0)
             )
         );
+        // The far ring has no 32-chunk cap, unlike vanilla's view distance.
+        assert_eq!(
+            parse_change(&t, "server.max_view_distance=96").unwrap().2,
+            toml::Value::Integer(96)
+        );
         for (bad, says) in [
             ("server.view_distance=40", "use 2 to 32"),
+            ("server.view_distance=1", "use 2 to 32"),
+            ("server.simulation_distance=33", "use 0 to 32"),
+            ("server.max_view_distance=-1", "use 0 to"),
             ("server.max_players=many", "is a number"),
             ("server.online_mode=maybe", "use true or false"),
             ("server.colour=red", "is not a setting"),
@@ -344,6 +498,40 @@ mod tests {
             let e = parse_change(&t, bad).unwrap_err();
             assert!(e.contains(says), "{bad}: {e}");
         }
+    }
+
+    /// `[engine] parallel_tick` is the one setting whose values are a boolean or a word, so
+    /// `config set` takes `true`, `false` and `auto`, and refuses anything else.
+    #[test]
+    fn parallel_tick_takes_true_false_and_auto() {
+        let t = table();
+        let value = |change: &str| parse_change(&t, change).unwrap().2;
+        assert_eq!(
+            value("engine.parallel_tick=true"),
+            toml::Value::Boolean(true)
+        );
+        assert_eq!(
+            value("engine.parallel_tick=off"),
+            toml::Value::Boolean(false)
+        );
+        assert_eq!(
+            parse_change(&t, "engine.parallel_tick=auto").unwrap(),
+            (
+                "engine".into(),
+                "parallel_tick".into(),
+                toml::Value::String("auto".into())
+            )
+        );
+        // What `config set` writes, `server.toml` reads back as Auto.
+        assert_eq!(
+            config::Config::parse("[engine]\nparallel_tick = \"auto\"\n")
+                .unwrap()
+                .engine
+                .parallel_tick,
+            config::ParallelTick::Auto
+        );
+        let e = parse_change(&t, "engine.parallel_tick=sometimes").unwrap_err();
+        assert!(e.contains("true, false or auto"), "{e}");
     }
 
     #[test]
@@ -366,22 +554,45 @@ mod tests {
             Some("")
         );
         assert_eq!(
-            live_command("server", "view_distance", &toml::Value::Integer(8)),
+            live_command("backups", "path", &s("/mnt/hdd/backups")).as_deref(),
+            Some("")
+        );
+        assert_eq!(
+            live_command("backups", "replaced_keep", &toml::Value::Integer(2)).as_deref(),
+            Some("")
+        );
+        assert_eq!(
+            live_command("server", "max_view_distance", &toml::Value::Integer(8)),
             None
         );
     }
 
     #[test]
-    fn the_message_and_the_player_limit_go_to_the_management_settings() {
+    fn the_message_and_the_limits_go_to_the_management_settings() {
         let s = |v: &str| toml::Value::String(v.into());
         assert_eq!(
             live_line("server", "motd", &s("Friends \"only\"")).as_deref(),
             Some(r#"management 0 {"method":"serversettings/motd/set","value":"Friends \"only\""}"#)
         );
-        assert_eq!(
-            live_line("server", "max_players", &toml::Value::Integer(8)).as_deref(),
-            Some(r#"management 0 {"method":"serversettings/max_players/set","value":8}"#)
-        );
+        for (field, line) in [
+            (
+                "max_players",
+                r#"management 0 {"method":"serversettings/max_players/set","value":8}"#,
+            ),
+            (
+                "view_distance",
+                r#"management 0 {"method":"serversettings/view_distance/set","value":8}"#,
+            ),
+            (
+                "simulation_distance",
+                r#"management 0 {"method":"serversettings/simulation_distance/set","value":8}"#,
+            ),
+        ] {
+            assert_eq!(
+                live_line("server", field, &toml::Value::Integer(8)).as_deref(),
+                Some(line)
+            );
+        }
         // The console ones keep their command, the supervisor's own settings need none.
         assert_eq!(
             live_line("world", "difficulty", &s("hard")).as_deref(),
@@ -389,7 +600,7 @@ mod tests {
         );
         assert_eq!(live_line("backups", "every", &s("1h")).as_deref(), Some(""));
         assert_eq!(
-            live_line("server", "view_distance", &toml::Value::Integer(8)),
+            live_line("server", "max_view_distance", &toml::Value::Integer(8)),
             None
         );
     }
@@ -411,17 +622,22 @@ mod tests {
                 "server.motd=Back at noon",
                 "server.max_players=5",
                 "server.view_distance=9",
+                "server.max_view_distance=48",
             ],
             Some(&game),
         )
         .unwrap();
-        assert_eq!(outcome.applied, ["server.motd", "server.max_players"]);
-        assert_eq!(outcome.restart, ["server.view_distance"]);
+        assert_eq!(
+            outcome.applied,
+            ["server.motd", "server.max_players", "server.view_distance"]
+        );
+        assert_eq!(outcome.restart, ["server.max_view_distance"]);
         assert_eq!(
             *sent.borrow(),
             [
                 r#"management 0 {"method":"serversettings/motd/set","value":"Back at noon"}"#,
                 r#"management 0 {"method":"serversettings/max_players/set","value":5}"#,
+                r#"management 0 {"method":"serversettings/view_distance/set","value":9}"#,
             ]
         );
         // The same values again change nothing, so nothing is sent.
@@ -583,6 +799,209 @@ mod tests {
         assert!(set(&dir, &["world.difficulty=impossible"]).is_err());
         assert!(set(&dir, &["world.name=a/b", "server.port=1"]).is_err());
         assert_eq!(config::Config::load(&dir).unwrap(), cfg);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// `horizon-server help` says which settings `config set` gives a running server at once; every setting it
+    /// names has a way to apply it (`live_line`).
+    #[test]
+    fn the_help_names_what_config_set_applies_at_once() {
+        let help = crate::HELP;
+        let paragraph = &help[help.find("  config set").unwrap()..];
+        let paragraph = &paragraph[..paragraph.find("  import FILE").unwrap()];
+        let (text, number) = (
+            |s: &str| toml::Value::String(s.into()),
+            |n| toml::Value::Integer(n),
+        );
+        for (named, section, field, value) in [
+            ("difficulty", "world", "difficulty", text("hard")),
+            ("default game mode", "world", "game_mode", text("creative")),
+            (
+                "whitelist",
+                "server",
+                "whitelist",
+                toml::Value::Boolean(true),
+            ),
+            ("message of the day", "server", "motd", text("Hi")),
+            ("player limit", "server", "max_players", number(8)),
+            ("view distance", "server", "view_distance", number(8)),
+            (
+                "simulation distance",
+                "server",
+                "simulation_distance",
+                number(8),
+            ),
+            ("backup", "backups", "keep", number(3)),
+            ("update", "updates", "keep", number(2)),
+        ] {
+            assert!(
+                live_line(section, field, &value).is_some(),
+                "{section}.{field} is applied at once"
+            );
+            assert!(
+                paragraph.contains(named),
+                "the help names {named:?}: {paragraph}"
+            );
+        }
+    }
+
+    #[test]
+    fn optional_entity_spawning_settings_work_with_config_set_on_a_default_file() {
+        let dir = std::env::temp_dir().join(format!(
+            "horizon-server-entity-settings-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(config::FILE), config::TEMPLATE).unwrap();
+
+        let outcome = apply(&dir, &["entities.despawn_range_soft=24"], None).unwrap();
+        assert_eq!(outcome.saved, ["entities.despawn_range_soft"]);
+        let cfg = config::Config::load(&dir).unwrap();
+        assert_eq!(cfg.entities.despawn_range_soft, Some(24));
+        assert_eq!(cfg.entities.despawn_range_hard, None);
+
+        let outcome = apply(
+            &dir,
+            &[
+                "entities.despawn_range_hard=80",
+                "entities.spawn_limits.monster=35",
+                "entities.spawn_limits.ambient=0",
+            ],
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            outcome.saved,
+            [
+                "entities.despawn_range_hard",
+                "entities.spawn_limits.monster",
+                "entities.spawn_limits.ambient",
+            ]
+        );
+        let cfg = config::Config::load(&dir).unwrap();
+        assert_eq!(cfg.entities.despawn_range_soft, Some(24));
+        assert_eq!(cfg.entities.despawn_range_hard, Some(80));
+        assert_eq!(cfg.entities.spawn_limits.monster, Some(35));
+        assert_eq!(cfg.entities.spawn_limits.ambient, Some(0));
+        assert_eq!(cfg.entities.spawn_limits.creature, None);
+
+        // Invalid values are refused without overwriting the saved file.
+        assert!(apply(&dir, &["entities.despawn_range_hard=20"], None).is_err());
+        assert!(apply(&dir, &["entities.despawn_range_hard=0"], None).is_err());
+        assert!(apply(&dir, &["entities.spawn_limits.monsters=35"], None).is_err());
+        assert_eq!(config::Config::load(&dir).unwrap(), cfg);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn config_set_toggles_exploits_from_default_server_toml() {
+        let dir = std::env::temp_dir().join(format!(
+            "horizon-server-exploit-settings-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(config::FILE), config::TEMPLATE).unwrap();
+
+        let outcome = apply(
+            &dir,
+            &[
+                "exploits.disable_rail_duplication=true",
+                "exploits.disable_carpet_duplication=true",
+                "exploits.disable_gravity_block_duplication=true",
+                "exploits.disable_tnt_duplication=true",
+                "exploits.disable_vanilla_chunk_loaders=true",
+            ],
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            outcome.saved,
+            [
+                "exploits.disable_rail_duplication",
+                "exploits.disable_carpet_duplication",
+                "exploits.disable_gravity_block_duplication",
+                "exploits.disable_tnt_duplication",
+                "exploits.disable_vanilla_chunk_loaders",
+            ]
+        );
+        let cfg = config::Config::load(&dir).unwrap();
+        assert!(cfg.exploits.disable_rail_duplication);
+        assert!(cfg.exploits.disable_carpet_duplication);
+        assert!(cfg.exploits.disable_gravity_block_duplication);
+        assert!(cfg.exploits.disable_tnt_duplication);
+        assert!(cfg.exploits.disable_vanilla_chunk_loaders);
+        assert!(apply(&dir, &["exploits.disable_rail_duplication=maybe"], None).is_err());
+        assert!(apply(&dir, &["exploits.unknown_toggle=true"], None).is_err());
+        assert_eq!(config::Config::load(&dir).unwrap(), cfg);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn config_set_updates_virtual_operator_from_default_server_toml() {
+        let dir = std::env::temp_dir().join(format!(
+            "horizon-server-vop-settings-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(config::FILE), config::TEMPLATE).unwrap();
+
+        let outcome = apply(
+            &dir,
+            &[
+                "virtual_operator.enabled=true",
+                "virtual_operator.name=OpsBot",
+                "virtual_operator.uuid=01234567-89ab-cdef-0123-456789abcdef",
+                "virtual_operator.log_capacity=512",
+            ],
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            outcome.saved,
+            [
+                "virtual_operator.enabled",
+                "virtual_operator.name",
+                "virtual_operator.uuid",
+                "virtual_operator.log_capacity",
+            ]
+        );
+        let cfg = config::Config::load(&dir).unwrap();
+        assert!(cfg.virtual_operator.enabled);
+        assert_eq!(cfg.virtual_operator.name, "OpsBot");
+        assert_eq!(
+            cfg.virtual_operator.uuid.as_deref(),
+            Some("01234567-89ab-cdef-0123-456789abcdef")
+        );
+        assert_eq!(cfg.virtual_operator.log_capacity, 512);
+        assert!(apply(&dir, &["virtual_operator.log_capacity=4"], None).is_err());
+        assert!(apply(&dir, &["virtual_operator.enabled=maybe"], None).is_err());
+        assert!(apply(&dir, &["virtual_operator.unknown=1"], None).is_err());
+        assert_eq!(config::Config::load(&dir).unwrap(), cfg);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn shown_hides_api_tls_keystore_password() {
+        let dir = std::env::temp_dir().join(format!(
+            "horizon-server-settings-tls-pw-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let toml = config::TEMPLATE.replace(
+            "tls_keystore_password = \"\"",
+            "tls_keystore_password = \"super-secret-keystore-pass\"",
+        );
+        std::fs::write(dir.join(config::FILE), toml).unwrap();
+        let shown = shown(&dir).unwrap();
+        assert!(shown["config"].is_null());
+        assert_eq!(shown["api"]["tls_keystore_password"], "(set)");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

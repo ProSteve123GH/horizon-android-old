@@ -1,8 +1,8 @@
 //! NBT paths (`NbtPathArgument`): `foo.bar[0]`, `[]`, `list[{id:1}]`,
 //! `{root:match}`, with get, set, insert and remove on a tag tree, and the
 //! partial NBT comparison (`NbtUtils.compareNbt`) selectors and conditions use.
-pub use horizon_world::nbt::compare_nbt;
-use horizon_world::nbt::{Compound, JavaString, Tag, parse_snbt};
+pub use horizon_core::nbt::compare_nbt;
+use horizon_core::nbt::{Compound, JavaString, Tag, parse_snbt};
 
 /// An error carrying the translation key and its arguments.
 #[derive(Clone, Debug, PartialEq)]
@@ -70,6 +70,34 @@ pub fn int_value(t: &Tag) -> Option<i32> {
         Tag::Long(v) => *v as i32,
         Tag::Float(v) => f32::from_bits(*v).floor() as i32,
         Tag::Double(v) => f64::from_bits(*v).floor() as i32,
+        _ => return None,
+    })
+}
+/// `NumericTag.byteValue` (26.4): integral tags keep their low byte, while
+/// float/double tags floor to a long and saturate into the byte range
+/// (`SignedBytes.saturatedCast`).
+pub fn byte_value(t: &Tag) -> Option<i8> {
+    Some(match t {
+        Tag::Byte(v) => *v,
+        Tag::Short(v) => *v as i8,
+        Tag::Int(v) => *v as i8,
+        Tag::Long(v) => *v as i8,
+        Tag::Float(v) => (f64::from(f32::from_bits(*v)).floor() as i64).clamp(-128, 127) as i8,
+        Tag::Double(v) => (f64::from_bits(*v).floor() as i64).clamp(-128, 127) as i8,
+        _ => return None,
+    })
+}
+/// `NumericTag.shortValue` (26.4): integral tags keep their low bits, while
+/// float/double tags floor to a long and saturate into the short range
+/// (`Shorts.saturatedCast`).
+pub fn short_value(t: &Tag) -> Option<i16> {
+    Some(match t {
+        Tag::Byte(v) => i16::from(*v),
+        Tag::Short(v) => *v,
+        Tag::Int(v) => *v as i16,
+        Tag::Long(v) => *v as i16,
+        Tag::Float(v) => (f64::from(f32::from_bits(*v)).floor() as i64).clamp(-32768, 32767) as i16,
+        Tag::Double(v) => (f64::from_bits(*v).floor() as i64).clamp(-32768, 32767) as i16,
         _ => return None,
     })
 }
