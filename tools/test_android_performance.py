@@ -41,10 +41,12 @@ edition = "2024"
 [dependencies]
 serde_json = "1"
 log = "0.4"
-rustix = { version = "1", features = ["time"] }
-horizon-threads = { path = "../../../crates/horizon-threads" }
+rustix = { version = "1", features = ["time", "process"] }
+horizon-threads = { path = "../../../crates/horizon-threads", features = ["sampling-test-support"] }
 getrandom = { path = "stubs/getrandom" }
 horizon_server_files = { path = "stubs/horizon_server_files" }
+[patch.crates-io]
+libmimalloc-sys = { path = "../../../third_party/libmimalloc-sys" }
 ''', encoding='utf-8')
     (harness / 'src/lib.rs').write_text('''#![allow(dead_code)]
 extern crate self as horizon_client;
@@ -66,7 +68,7 @@ mod shared_storage {
         home.join("reports")
     }
 }
-#[path = "../../../../crates/horizon-client/src/control.rs"] pub mod control;
+pub mod control;
 #[path = "../../../../crates/horizon-client-render/src/spans.rs"] pub mod spans;
 mod backend { pub const VERSION: &str = "0.7.2-test"; }
 mod platform {
@@ -75,6 +77,11 @@ mod platform {
 #[path = "../../../../crates/horizon-client/src/android/performance.rs"] mod performance;
 #[path = "../../../../crates/horizon-client/src/android/device_math.rs"] mod device_math;
 ''', encoding='utf-8')
+    (harness / 'src' / 'control.rs').write_text(
+        (ROOT / 'crates/horizon-client/src/control.rs').read_text(encoding='utf-8'), encoding='utf-8')
+    (harness / 'src' / 'control').mkdir(parents=True, exist_ok=True)
+    (harness / 'src' / 'control' / 'tests.rs').write_text(
+        (ROOT / 'crates/horizon-client/src/control/tests.rs').read_text(encoding='utf-8'), encoding='utf-8')
     subprocess.run(['cargo', 'test', '--manifest-path', str(harness / 'Cargo.toml'),
                     '--', '--test-threads=1'], cwd=ROOT, check=True)
 

@@ -1354,7 +1354,6 @@ impl Game<'_> {
                 .map_or([false; 4], gamepad::eight_direction_keys),
         }
     }
-    }
 
     /// The right stick turns the view, once per frame (`Entity.turn`).
     pub(super) fn pad_look(&mut self, seconds: f32) {

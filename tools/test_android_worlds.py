@@ -20,6 +20,8 @@ horizon-platform = { path = "../../../crates/horizon-platform", features = ["wor
 chrono = { version = "0.4.42", default-features = false, features = ["clock", "std"] }
 flate2 = { version = "1.1.10", default-features = false, features = ["zlib-rs", "runtime_detection"] }
 zip = { version = "9.1.3", default-features = false, features = ["deflate"] }
+[patch.crates-io]
+libmimalloc-sys = { path = "../../../third_party/libmimalloc-sys" }
 ''', encoding='utf-8')
     (root / 'src/lib.rs').write_text('''#![allow(dead_code)]
 mod desktop_seams {

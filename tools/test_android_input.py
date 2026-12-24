@@ -18,6 +18,8 @@ horizon-narrator = { path = "../../../crates/horizon-narrator" }
 winit = "0.30.13"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+[patch.crates-io]
+libmimalloc-sys = { path = "../../../third_party/libmimalloc-sys" }
 ''', encoding='utf-8')
     (harness / 'src/lib.rs').write_text('''#![allow(dead_code, unused_imports)]
 pub use horizon_client_input::{gamepad, keybinds, clipboard};

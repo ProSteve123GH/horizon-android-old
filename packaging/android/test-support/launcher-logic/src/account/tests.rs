@@ -7,20 +7,6 @@ use std::sync::Arc;
 
 const UUID: &str = "069a79f444e94726a5befca90e38aaf5";
 
-/// Poisons `lock` with a scoped thread that panics holding it, as a panicking launcher thread would.
-fn poison_lock<T: Send>(lock: &std::sync::Mutex<T>) {
-    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        std::thread::scope(|scope| {
-            let thread = scope.spawn(|| {
-                let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-                panic!("deliberately poisoned lock");
-            });
-            let _ = thread.join();
-        });
-    }));
-    assert!(lock.lock().is_err(), "the lock is poisoned");
-}
-
 /// What the mock answers and what it was asked.
 #[derive(Default)]
 struct Mock {
@@ -29,25 +15,11 @@ struct Mock {
     pending: usize,
     temporary_poll_failures: usize,
     poll_error: Option<&'static str>,
-    /// Polls the token endpoint drops without an answer first (a flaky connection).
-    dropped: usize,
-    /// Polls the token endpoint answers 503 temporarily_unavailable first (Microsoft busy).
-    busy: usize,
     xerr: Option<u64>,
     owns_game: bool,
-    /// Entitlements calls so far / the first call that owns the game (tests
-    /// where the selected account no longer owns it but another does).
-    entitlement_calls: usize,
-    owns_from_call: usize,
-    /// The profile endpoint answers as the splitscreen partner (uuid `c`).
-    partner_profile: bool,
     no_profile: bool,
     /// What `launcher/login` answers instead of a token (an older service, an outage).
     launcher_login_refused: Option<u16>,
-    /// Mojang's session server refuses `join` (the token was revoked since it was renewed).
-    join_refused: bool,
-    /// Rejects this `Authorization` header with 401 on `mcstore` / `profile`.
-    reject_token: Option<String>,
     /// Every request: method, path and body.
     log: Vec<(String, String, String)>,
 }
@@ -91,14 +63,6 @@ fn route(mock: &mut Mock, method: &str, path: &str, auth: &str, body: &str) -> (
             )
         }
         ("POST", "/ms/token") => match form("grant_type").as_deref() {
-            Some("urn:ietf:params:oauth:grant-type:device_code") if mock.dropped > 0 => {
-                mock.dropped -= 1;
-                (0, String::new())
-            }
-            Some("urn:ietf:params:oauth:grant-type:device_code") if mock.busy > 0 => {
-                mock.busy -= 1;
-                reply(503, json!({"error": "temporarily_unavailable"}))
-            }
             Some("urn:ietf:params:oauth:grant-type:device_code") if mock.pending > 0 => {
                 mock.pending -= 1;
                 reply(400, json!({"error": "authorization_pending"}))
@@ -172,13 +136,8 @@ fn route(mock: &mut Mock, method: &str, path: &str, auth: &str, body: &str) -> (
             )
         }
         ("GET", "/mc/entitlements/mcstore") => {
-            if mock.reject_token.as_deref() == Some(auth) {
-                return reply(401, json!({"error": "Unauthorized"}));
-            }
             assert_eq!(auth, "Bearer mc-token");
-            let call = mock.entitlement_calls;
-            mock.entitlement_calls += 1;
-            let items = if mock.owns_game && call >= mock.owns_from_call {
+            let items = if mock.owns_game {
                 json!([{"name": "product_minecraft", "signature": "x"}, {"name": "game_minecraft", "signature": "x"}])
             } else {
                 json!([])
@@ -189,34 +148,15 @@ fn route(mock: &mut Mock, method: &str, path: &str, auth: &str, body: &str) -> (
             404,
             json!({"path": "/minecraft/profile", "errorType": "NOT_FOUND", "error": "NOT_FOUND"}),
         ),
-        ("GET", "/mc/minecraft/profile") => {
-            let (pid, pname) = if mock.partner_profile {
-                ("c", "Cal")
-            } else {
-                (UUID, "Notch")
-            };
-            reply(
-                200,
-                json!({
-                    "id": pid, "name": pname,
-                    "skins": [{"id": "s1", "state": "ACTIVE", "url": "http://textures.minecraft.net/texture/abc", "variant": "SLIM"}],
-                    "capes": [{"id": "c1", "state": "INACTIVE", "url": "http://textures.minecraft.net/texture/cape1", "alias": "Migrator"},
-                              {"id": "c2", "state": "ACTIVE", "url": "http://textures.minecraft.net/texture/cape2", "alias": "Vanilla"}],
-                }),
-            )
-        }
-        ("POST", "/session/session/minecraft/join") => {
-            let v: Value = serde_json::from_str(body).unwrap();
-            if mock.join_refused {
-                return reply(403, json!({"error": "ForbiddenOperationException"}));
-            }
-            assert_eq!(v["accessToken"], "mc-token");
-            assert_eq!(
-                (v["selectedProfile"].as_str(), v["serverId"].as_str()),
-                (Some(UUID), Some("svc-42"))
-            );
-            (204, String::new())
-        }
+        ("GET", "/mc/minecraft/profile") => reply(
+            200,
+            json!({
+                "id": UUID, "name": "Notch",
+                "skins": [{"id": "s1", "state": "ACTIVE", "url": "http://textures.minecraft.net/texture/abc", "variant": "SLIM"}],
+                "capes": [{"id": "c1", "state": "INACTIVE", "url": "http://textures.minecraft.net/texture/cape1", "alias": "Migrator"},
+                          {"id": "c2", "state": "ACTIVE", "url": "http://textures.minecraft.net/texture/cape2", "alias": "Vanilla"}],
+            }),
+        ),
         _ => reply(404, json!({"error": "NotFound"})),
     }
 }
@@ -265,10 +205,6 @@ fn serve(mock: Arc<Mutex<Mock>>) -> Endpoints {
                 }
                 route(&mut m, &method, &path, &auth, &body)
             };
-            // Status 0: close the connection without an answer.
-            if status == 0 {
-                continue;
-            }
             let _ = write!(
                 stream,
                 "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
@@ -464,19 +400,16 @@ fn secrets(token: &str, owns: bool) -> Secrets {
         minecraft_expires_at: now() + 7200,
         xuid: None,
         owns,
-        // Never answered: Play asks the services, as before the answer was kept.
-        owns_checked_at: 0,
     }
 }
 
 /// Nothing listens there: every request fails as with no network.
 fn offline() -> Endpoints {
-    let port = refused_port();
     Endpoints {
-        microsoft: format!("http://127.0.0.1:{port}/ms"),
-        xbox_user: format!("http://127.0.0.1:{port}/xbl"),
-        xsts: format!("http://127.0.0.1:{port}/xsts"),
-        minecraft: format!("http://127.0.0.1:{port}/mc"),
+        microsoft: "http://127.0.0.1:9/ms".into(),
+        xbox_user: "http://127.0.0.1:9/xbl".into(),
+        xsts: "http://127.0.0.1:9/xsts".into(),
+        minecraft: "http://127.0.0.1:9/mc".into(),
     }
 }
 
@@ -544,59 +477,6 @@ fn kept(store: &MemoryStore) -> Secrets {
     secrets_in(store, UUID).unwrap()
 }
 
-/// A partner whose renewed token the keychain refuses to keep still gets a
-/// session this launch — and the loss is said, not silent.
-#[test]
-fn a_partner_whose_renewed_token_wont_save_is_said_so() {
-    let _guard = unsaved_guard();
-    let _ = take_unsaved();
-    let (_, ep) = mock(|m| m.partner_profile = true);
-    let store = MemoryStore::default();
-    let mut accounts = signed_in(&store, &secrets("mc-token", true));
-    let cal = Account {
-        provider: Default::default(),
-        uuid: "c".into(),
-        name: "Cal".into(),
-        skin: None,
-        cape: None,
-    };
-    let expired = Secrets {
-        minecraft_expires_at: 0,
-        ..secrets("old", true)
-    };
-    accounts.add(&store, cal, &expired).unwrap();
-    accounts.selected = Some(UUID.into());
-    let refusing = Refusing(store);
-    let dir = std::env::temp_dir().join(format!("hz-split-unsaved-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    let env = account_sessions(&ep, Some("test-client"), &refusing, &dir, &mut accounts);
-    let list: Vec<Value> = serde_json::from_str(&env[0].1).unwrap();
-    let cal = list.iter().find(|entry| entry["uuid"] == "c").unwrap();
-    assert!(
-        cal.get("file").is_some(),
-        "the session is still handed over: {cal}"
-    );
-    let said = take_unsaved().expect("the failed keep is reported");
-    assert!(
-        said.starts_with("Cal's renewed sign-in couldn't be saved"),
-        "{said}"
-    );
-    std::fs::remove_dir_all(&dir).ok();
-}
-
-/// Several failed saves in one launch accumulate: taking shows them all,
-/// once, joined — a later partner's notice does not replace the selected
-/// account's.
-#[test]
-fn unsaved_notices_accumulate_until_taken() {
-    let _guard = unsaved_guard();
-    let _ = take_unsaved();
-    note_unsaved("one".into());
-    note_unsaved("two".into());
-    assert_eq!(take_unsaved().as_deref(), Some("one\ntwo"));
-    assert_eq!(take_unsaved(), None);
-}
-
 #[test]
 fn an_owner_plays_with_a_session() {
     let (_, ep) = mock(|_| {});
@@ -633,17 +513,8 @@ impl SecretStore for Refusing {
     }
 }
 
-/// `UNSAVED` is one process-global slot: tests that produce or drain it hold
-/// this for their whole sequence, or a parallel test eats their notice.
-static UNSAVED_LOCK: Mutex<()> = Mutex::new(());
-
-fn unsaved_guard() -> std::sync::MutexGuard<'static, ()> {
-    UNSAVED_LOCK.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 #[test]
 fn a_renewed_sign_in_the_keychain_refuses_still_plays_and_says_so() {
-    let _guard = unsaved_guard();
     let (_, ep) = mock(|_| {});
     let store = MemoryStore::default();
     let stale = Secrets {
@@ -660,11 +531,7 @@ fn a_renewed_sign_in_the_keychain_refuses_still_plays_and_says_so() {
     assert_eq!(take_unsaved().as_deref(), Some(said));
     assert_eq!(take_unsaved(), None, "said once");
     // Nothing to save, nothing to say.
-    let recent = Secrets {
-        owns_checked_at: now(),
-        ..secrets("mc-token", true)
-    };
-    let mut accounts = signed_in(&refusing.0, &recent);
+    let mut accounts = signed_in(&refusing.0, &secrets("mc-token", true));
     let pass = launch(&ep, Some("test-client"), &refusing, &mut accounts).unwrap();
     assert!(pass.unsaved.is_none());
 }
@@ -740,23 +607,12 @@ fn any_owner_opens_the_gate_and_the_one_who_plays_brings_the_session() {
             .starts_with("Alex is no longer signed in")
     );
     assert_eq!(pass.owner.unwrap().0.name, "Notch");
-    // Nobody selected (a download's gate): the gate asks afresh even though Notch's answer
-    // of a moment ago is trusted for Play, and no session comes back.
+    // An offline name plays: Notch is asked, and no session goes to the game.
     accounts.selected = None;
     m.lock().unwrap().log.clear();
-    let pass = launch_fresh(&ep, Some("test-client"), &store, &mut accounts).unwrap();
+    let pass = launch(&ep, Some("test-client"), &store, &mut accounts).unwrap();
     assert!(pass.session.is_none() && pass.offline.is_none());
-    assert_eq!(pass.owner.unwrap().0.name, "Notch");
-    assert_eq!(
-        m.lock()
-            .unwrap()
-            .log
-            .iter()
-            .map(|(_, p, _)| p.as_str())
-            .collect::<Vec<_>>(),
-        ["/mc/entitlements/mcstore", "/mc/minecraft/profile"],
-        "asked again now, as a download requires"
-    );
+    assert_eq!(m.lock().unwrap().log.len(), 2);
     // No account at all.
     assert!(launch(&ep, Some("test-client"), &store, &mut Accounts::default()).is_err());
 }
@@ -801,59 +657,6 @@ fn the_developer_option_off_is_the_owner_gate() {
     assert_eq!(refused.unwrap_err(), NoOwner::default());
 }
 
-/// The gate trusts this launch's verdict, not the keychain copy a failed
-/// save left behind — in both directions.
-#[test]
-fn the_owner_gate_trusts_this_launch_when_the_save_fails() {
-    let _guard = unsaved_guard();
-    let _ = take_unsaved();
-    // Cached not-owner, services say Owns, keychain refuses the save: the
-    // pass holds a session, so the game still plays (with the warning).
-    let (_, ep) = mock(|_| {});
-    let store = MemoryStore::default();
-    let stale = Secrets {
-        minecraft_expires_at: now() + 60,
-        ..secrets("old-token", false)
-    };
-    let mut accounts = signed_in(&store, &stale);
-    let refusing = Refusing(store);
-    let pass = launch_for_game(&ep, Some("test-client"), &refusing, &mut accounts).unwrap();
-    assert!(pass.session.is_some(), "the verified session plays");
-    assert!(pass.unsaved.is_some(), "and says the save failed");
-    let _ = take_unsaved();
-
-    // Selected account just got a No from the services (its cached copy still
-    // says owns, the save of the new answer failed), another account owns:
-    // the gate refuses for the selected account instead of trusting the cache.
-    let (_m, ep) = mock(|m| m.owns_from_call = 1);
-    let store = MemoryStore::default();
-    let stale = Secrets {
-        minecraft_expires_at: now() + 60,
-        ..secrets("old-token", true)
-    };
-    let mut accounts = signed_in(&store, &stale);
-    store
-        .set(
-            "other",
-            &serde_json::to_string(&secrets("mc-token", true)).unwrap(),
-        )
-        .unwrap();
-    accounts.accounts.push(Account {
-        provider: Default::default(),
-        uuid: "other".into(),
-        name: "Alex".into(),
-        skin: None,
-        cape: None,
-    });
-    let refusing = Refusing(store);
-    let refused = launch_for_game(&ep, Some("test-client"), &refusing, &mut accounts).unwrap_err();
-    assert!(
-        refused.to_string().starts_with("This account doesn't own"),
-        "{refused}"
-    );
-    let _ = take_unsaved();
-}
-
 #[test]
 fn offline_names_still_need_an_owner() {
     let store = MemoryStore::default();
@@ -883,28 +686,18 @@ fn refusals_have_messages() {
         access: "ms-access-1".into(),
         refresh: "r".into(),
     };
-    for (code, expected) in [
-        (2148916233, "no Xbox profile"),
-        (2148916235, "not available in your country or region"),
-        (2148916236, "adult verification"),
-        (2148916237, "adult verification"),
-        (2148916238, "child account"),
-        (9999999, "Xbox Live refused the sign-in"),
-    ] {
-        let (_, ep) = mock(|m| m.xerr = Some(code));
-        let refused = finish_sign_in(&ep, tokens()).unwrap_err();
-        assert!(refused.contains(expected), "{code}: {refused}");
-        assert!(
-            refused.contains(&code.to_string()),
-            "{code} missing from {refused}"
-        );
-        if code == 2148916238 {
-            assert!(
-                refused.contains("https://account.microsoft.com/family"),
-                "{refused}"
-            );
-        }
-    }
+    let (_, ep) = mock(|m| m.xerr = Some(2148916233));
+    assert!(
+        finish_sign_in(&ep, tokens())
+            .unwrap_err()
+            .contains("no Xbox profile")
+    );
+    let (_, ep) = mock(|m| m.xerr = Some(2148916238));
+    assert!(
+        finish_sign_in(&ep, tokens())
+            .unwrap_err()
+            .contains("child account")
+    );
     let (_, ep) = mock(|m| m.owns_game = false);
     assert_eq!(finish_sign_in(&ep, tokens()).unwrap_err(), DOES_NOT_OWN);
     let (_, ep) = mock(|m| m.no_profile = true);
@@ -917,30 +710,11 @@ fn refusals_have_messages() {
         oauth_error(&json!({"error": "authorization_declined"})),
         "Sign-in was declined in the browser."
     );
-    // Nothing listening: a message with the kind of failure, not a URL.
-    let refused = refused_port();
-    let closed = Endpoints {
-        microsoft: format!("http://127.0.0.1:{refused}/ms"),
-        ..offline()
-    };
+    // Nothing listening: a message, not a URL.
     assert_eq!(
-        device_code(&closed, "x").unwrap_err(),
-        "Could not reach Microsoft: the connection was refused. Check your internet connection."
+        device_code(&offline(), "x").unwrap_err(),
+        "Could not reach Microsoft (ConnectionFailed). Check your internet connection."
     );
-}
-
-#[test]
-fn a_dropped_poll_does_not_end_the_sign_in() {
-    let (_, ep) = mock(|m| m.dropped = 1);
-    let code = device_code(&ep, "test-client").unwrap();
-    assert!(wait_for_sign_in(&ep, "test-client", &code, &|| false).is_ok());
-}
-
-#[test]
-fn a_busy_microsoft_does_not_end_the_sign_in() {
-    let (_, ep) = mock(|m| m.busy = 1);
-    let code = device_code(&ep, "test-client").unwrap();
-    assert!(wait_for_sign_in(&ep, "test-client", &code, &|| false).is_ok());
 }
 
 #[test]
@@ -972,7 +746,6 @@ fn accounts_keep_secrets_in_the_store_only() {
         minecraft_expires_at: 1,
         xuid: None,
         owns: true,
-        owns_checked_at: 0,
     };
     accounts.add(&store, account.clone(), &secrets).unwrap();
     assert_eq!(accounts.selected(), Some(&account));
@@ -1043,11 +816,6 @@ impl Items for FullItems {
         Ok(self.items.lock().unwrap().remove(key).is_some())
     }
 }
-impl SeenItems for FullItems {
-    fn holds(&self, key: &str) -> Result<bool, String> {
-        Ok(self.items.lock().unwrap().contains_key(key))
-    }
-}
 
 #[test]
 fn a_secret_the_keychain_cant_finish_keeps_the_old_one() {
@@ -1089,14 +857,9 @@ fn a_split_secret_folds_into_one_item() {
         items: Mutex::default(),
         room: 99,
     };
-    let secret = format!("{{\"refresh_token\":\"{}\"}}", "s".repeat(2 * PIECE));
+    let secret = "s".repeat(2 * PIECE + 1);
     set_pieces(&items, UUID, &secret).unwrap();
     assert_eq!(items.items.lock().unwrap().len(), 3);
-    // Without its last piece it isn't written over the others: another launcher is at work on it.
-    let last = items.items.lock().unwrap().remove(&piece_key(UUID, 2));
-    get_item(&items, UUID).unwrap();
-    assert_eq!(items.items.lock().unwrap().len(), 2);
-    items.write(&piece_key(UUID, 2), &last.unwrap()).unwrap();
     // The first read answers the whole secret and leaves a single item behind.
     assert_eq!(get_item(&items, UUID).unwrap(), Some(secret.clone()));
     assert_eq!(items.items.lock().unwrap().len(), 1);
@@ -1105,72 +868,8 @@ fn a_split_secret_folds_into_one_item() {
     set_item(&items, UUID, "short").unwrap();
     assert_eq!(items.items.lock().unwrap().len(), 1);
     assert_eq!(get_item(&items, UUID).unwrap(), Some("short".into()));
-    delete_item(&items, UUID).unwrap();
+    delete_pieces(&items, UUID).unwrap();
     assert_eq!(get_item(&items, UUID).unwrap(), None);
-}
-
-/// The first reader to reach the last piece gives the other reader half a second to
-/// finish, which it can't while this one holds the lock.
-struct Interleaved {
-    items: FullItems,
-    waited: std::sync::atomic::AtomicBool,
-    finished: (Mutex<bool>, std::sync::Condvar),
-}
-impl Items for Interleaved {
-    fn read(&self, key: &str) -> Result<Option<String>, String> {
-        if key == piece_key(UUID, 2) && !self.waited.swap(true, std::sync::atomic::Ordering::SeqCst)
-        {
-            let (finished, told) = &self.finished;
-            let _ = told
-                .wait_timeout_while(
-                    finished.lock().unwrap(),
-                    Duration::from_millis(500),
-                    |finished| !*finished,
-                )
-                .unwrap();
-        }
-        self.items.read(key)
-    }
-    fn write(&self, key: &str, piece: &str) -> Result<(), String> {
-        self.items.write(key, piece)
-    }
-    fn remove(&self, key: &str) -> Result<bool, String> {
-        self.items.remove(key)
-    }
-}
-impl SeenItems for Interleaved {
-    fn holds(&self, key: &str) -> Result<bool, String> {
-        self.items.holds(key)
-    }
-}
-
-#[test]
-fn two_readers_at_the_start_both_get_a_split_sign_in_whole() {
-    let items = Interleaved {
-        items: FullItems {
-            items: Mutex::default(),
-            room: 99,
-        },
-        waited: false.into(),
-        finished: Default::default(),
-    };
-    let secret = format!("{{\"refresh_token\":\"{}\"}}", "s".repeat(2 * PIECE));
-    set_pieces(&items.items, UUID, &secret).unwrap();
-    std::thread::scope(|readers| {
-        for _ in 0..2 {
-            readers.spawn(|| {
-                let read = get_item(&items, UUID).unwrap();
-                *items.finished.0.lock().unwrap() = true;
-                items.finished.1.notify_all();
-                assert!(read.as_ref() == Some(&secret), "a sign-in cut short");
-            });
-        }
-    });
-    assert!(
-        items.items.read(UUID).unwrap() == Some(secret),
-        "kept cut short"
-    );
-    assert_eq!(items.items.items.lock().unwrap().len(), 1);
 }
 
 /// Items that answer `left` removals, then refuse them, as a keychain denying a delete does.
@@ -1196,176 +895,37 @@ impl Items for RefusedDeletes {
     }
 }
 
-/// A login keychain as macOS keeps it for apps without a Developer ID: an item is readable only by
-/// the build that made it, and any build may remove it (measured on macOS 15 and 26 with two ad hoc
-/// signed builds). Adding an item that is there is an error.
-struct BuildItems<'a> {
-    build: u32,
-    /// The build that made each item, and its secret.
-    items: &'a Mutex<HashMap<String, (u32, String)>>,
-    /// Changes still allowed before `refuses` more are refused.
-    allows: std::cell::Cell<usize>,
-    refuses: std::cell::Cell<usize>,
-}
-impl<'a> BuildItems<'a> {
-    fn new(build: u32, items: &'a Mutex<HashMap<String, (u32, String)>>) -> Self {
-        Self {
-            build,
-            items,
-            allows: usize::MAX.into(),
-            refuses: 0.into(),
-        }
-    }
-    fn change(&self) -> Result<(), String> {
-        if let Some(left) = self.allows.get().checked_sub(1) {
-            self.allows.set(left);
-        } else if let Some(left) = self.refuses.get().checked_sub(1) {
-            self.refuses.set(left);
-            return Err("the keychain refused".into());
-        }
-        Ok(())
-    }
-}
-impl Items for BuildItems<'_> {
-    fn read(&self, key: &str) -> Result<Option<String>, String> {
-        match self.items.lock().unwrap().get(key) {
-            Some((build, _)) if *build != self.build => Err(macos_keychain_refused().into()),
-            item => Ok(item.map(|(_, piece)| piece.clone())),
-        }
-    }
-    fn write(&self, key: &str, piece: &str) -> Result<(), String> {
-        self.change()?;
-        let mut items = self.items.lock().unwrap();
-        if items.contains_key(key) {
-            return Err("the item already exists".into());
-        }
-        items.insert(key.into(), (self.build, piece.into()));
-        Ok(())
-    }
-    fn remove(&self, key: &str) -> Result<bool, String> {
-        self.change()?;
-        Ok(self.items.lock().unwrap().remove(key).is_some())
-    }
-}
-impl SeenItems for BuildItems<'_> {
-    fn holds(&self, key: &str) -> Result<bool, String> {
-        Ok(self.items.lock().unwrap().contains_key(key))
-    }
-}
-
-/// The old build's sign-in "old": in one item, or in the pieces of a launcher from before #4912.
-fn old_sign_in(old: &BuildItems, split: bool) {
-    if split {
-        old.write(UUID, "o").unwrap();
-        old.write(&piece_key(UUID, 1), "l").unwrap();
-        old.write(&piece_key(UUID, 2), "d").unwrap();
-    } else {
-        old.write(UUID, "old").unwrap();
-    }
-}
-
-#[test]
-fn a_new_sign_in_replaces_one_macos_wont_let_an_updated_launcher_read() {
-    for split in [false, true] {
-        let items = Mutex::default();
-        let old = BuildItems::new(1, &items);
-        let updated = BuildItems::new(2, &items);
-        old_sign_in(&old, split);
-        // The refused read is an error, not a missing sign-in, and loses nothing.
-        assert_eq!(
-            get_item(&updated, UUID).unwrap_err(),
-            macos_keychain_refused()
-        );
-        assert_eq!(items.lock().unwrap().len(), if split { 3 } else { 1 });
-        set_item(&updated, UUID, "new").unwrap();
-        assert_eq!(get_item(&updated, UUID).unwrap(), Some("new".into()));
-        assert_eq!(items.lock().unwrap().len(), 1);
-        // Signing out needs no read either.
-        delete_item(&old, UUID).unwrap();
-        assert_eq!(get_item(&updated, UUID).unwrap(), None);
-    }
-}
-
-#[test]
-fn a_keychain_refusing_any_step_of_a_sign_in_never_loses_both_secrets() {
-    // `build` 1 renews its own sign-in, 2 replaces another build's. One refusal, or a keychain
-    // that refuses everything from some step on (it locked meanwhile).
-    for (build, split, refuses, allows) in [1, 2]
-        .into_iter()
-        .flat_map(|build| [false, true].map(|split| (build, split)))
-        .flat_map(|(build, split)| [1, usize::MAX].map(|refuses| (build, split, refuses)))
-        .flat_map(|(build, split, refuses)| {
-            (0..9).map(move |allows| (build, split, refuses, allows))
-        })
-    {
-        let case = format!("build {build}, split {split}, {refuses} refused after {allows}");
-        let items = Mutex::default();
-        let old = BuildItems::new(1, &items);
-        old_sign_in(&old, split);
-        let writer = BuildItems::new(build, &items);
-        writer.allows.set(allows);
-        writer.refuses.set(refuses);
-        match set_item(&writer, UUID, "new") {
-            Ok(()) => assert_eq!(get_item(&writer, UUID), Ok(Some("new".into())), "{case}"),
-            Err(_) => assert_eq!(get_item(&old, UUID), Ok(Some("old".into())), "{case}"),
-        }
-        // Whatever it left behind, the next sign-in and sign-out work.
-        writer.refuses.set(0);
-        set_item(&writer, UUID, "newer").unwrap();
-        assert_eq!(get_item(&writer, UUID), Ok(Some("newer".into())), "{case}");
-        delete_item(&writer, UUID).unwrap();
-        assert_eq!(get_item(&writer, UUID), Ok(None), "{case}");
-    }
-}
-
-#[test]
-fn a_sign_out_the_keychain_refuses_never_brings_an_older_sign_in_back() {
-    let items = Mutex::default();
-    let launcher = BuildItems::new(1, &items);
-    // A sign-in that only got as far as the spare, beside a whole older one.
-    launcher.write(UUID, "current").unwrap();
-    launcher.write(&spare_key(UUID), "stale").unwrap();
-    for allows in 0..3 {
-        launcher.allows.set(allows);
-        launcher.refuses.set(1);
-        assert!(delete_item(&launcher, UUID).is_err());
-        let read = get_item(&launcher, UUID).unwrap();
-        assert!(
-            matches!(read.as_deref(), None | Some("current")),
-            "{read:?}"
-        );
-    }
-    delete_item(&launcher, UUID).unwrap();
-    assert!(items.lock().unwrap().is_empty());
-}
-
-#[test]
-fn a_refused_keychain_read_tells_the_player_what_to_do() {
-    struct Refused;
-    impl SecretStore for Refused {
-        fn get(&self, _: &str) -> Result<Option<String>, String> {
-            Err(macos_keychain_refused().into())
-        }
-        fn set(&self, _: &str, _: &str) -> Result<(), String> {
-            unreachable!("a status read writes nothing")
-        }
-        fn delete(&self, _: &str) -> Result<(), String> {
-            unreachable!("a status read removes nothing")
-        }
-        fn persistent(&self) -> bool {
-            true
-        }
-    }
-    let status = session::status(&Refused, UUID);
-    assert_eq!(status.state, session::State::Retry);
-    assert_eq!(status.message, macos_keychain_refused());
-}
-
 #[test]
 fn a_refused_delete_puts_the_split_secret_back() {
+    // The layout launchers before #4912 wrote, in memory.
     let old = "o".repeat(2 * PIECE + 1);
     let pieces: Vec<String> = split_secret(&old).iter().map(|p| p.to_string()).collect();
-    // Windows' set_pieces rolls a refused leftover delete back.
+    for left in [0, 1] {
+        let items = RefusedDeletes {
+            items: Mutex::new(
+                pieces
+                    .iter()
+                    .enumerate()
+                    .map(|(n, p)| (piece_key(UUID, n), p.clone()))
+                    .collect(),
+            ),
+            left: Mutex::new(left),
+        };
+        // The fold's clean-up is refused, halfway or at once: the read still answers the whole
+        // secret, and every old item is back behind it.
+        assert_eq!(get_item(&items, UUID).unwrap(), Some(old.clone()));
+        assert_eq!(items.items.lock().unwrap().len(), pieces.len());
+        assert_eq!(get_item(&items, UUID).unwrap(), Some(old.clone()));
+        // A writer's set over the split layout fails the same way, and reads back the same.
+        *items.left.lock().unwrap() = left;
+        assert_eq!(
+            set_item(&items, UUID, "new").unwrap_err(),
+            "the keychain refused the delete"
+        );
+        assert_eq!(get_item(&items, UUID).unwrap(), Some(old.clone()));
+        assert_eq!(items.items.lock().unwrap().len(), pieces.len());
+    }
+    // Windows' set_pieces rolls a refused leftover delete back the same way.
     let items = RefusedDeletes {
         items: Mutex::new(
             pieces
@@ -1438,163 +998,14 @@ fn credential_manager_error_8_says_the_store_is_full() {
 }
 
 #[test]
-fn macos_removed_launcher_errors_request_a_restart_and_new_sign_in() {
-    for code in [100002, -67068] {
-        let said = macos_keychain_says(code).unwrap();
-        assert!(said.contains("Restart the launcher"), "OSStatus {code}");
-        assert!(said.contains("sign in with Microsoft again"));
-        assert!(needs_launcher_restart(said));
-    }
-    assert!(!needs_launcher_restart(macos_keychain_refused()));
-    assert!(!needs_launcher_restart(MACOS_LAUNCHER_UNVERIFIED));
-    for code in [0, 2, -25300, -25291, 100001, 100003, -67061, -67063] {
+fn macos_removed_executable_error_requests_a_restart_and_new_sign_in() {
+    let said = macos_keychain_says(100002).unwrap();
+    assert_eq!(said, MACOS_LAUNCHER_RESTART);
+    assert!(said.contains("Restart the launcher"));
+    assert!(said.contains("sign in with Microsoft again"));
+    for code in [0, 2, -25300, -25293, -25291, 100001, 100003] {
         assert_eq!(macos_keychain_says(code), None, "OSStatus {code}");
     }
-}
-
-/// Refuses writes with the OSStatus in `.1`; 0 takes them.
-struct MacKeychain(std::sync::Arc<MemoryStore>, std::sync::Arc<Mutex<i32>>);
-impl SecretStore for MacKeychain {
-    fn get(&self, key: &str) -> Result<Option<String>, String> {
-        self.0.get(key)
-    }
-    fn set(&self, key: &str, secret: &str) -> Result<(), String> {
-        match *self.1.lock().unwrap() {
-            0 => self.0.set(key, secret),
-            code => Err(macos_keychain_says(code).unwrap().into()),
-        }
-    }
-    fn delete(&self, key: &str) -> Result<(), String> {
-        self.0.delete(key)
-    }
-    fn persistent(&self) -> bool {
-        true
-    }
-}
-
-/// errSecCSInfoPlistFailed and errSecCSStaticCodeChanged (#27130): the player can play now, and
-/// nothing else the Keychain refuses is taken for that.
-#[test]
-fn a_sign_in_macos_cannot_verify_the_launcher_for_lasts_this_run() {
-    let items = std::sync::Arc::new(MemoryStore::default());
-    let code = std::sync::Arc::new(Mutex::new(0));
-    let store = ThisRun::new(Box::new(MacKeychain(items.clone(), code.clone())));
-    let get = |key: &str| store.get(key).unwrap();
-    store.set("a", "old").unwrap();
-    assert!(store.keeps("a"));
-
-    for refusal in [-67030, -67034] {
-        *code.lock().unwrap() = refusal;
-        store.set("a", "new").unwrap();
-        assert_eq!(get("a").as_deref(), Some("new"));
-        assert_eq!(items.get("a").unwrap().as_deref(), Some("old"));
-        assert!(!store.keeps("a"), "the player is told");
-        assert!(store.keeps("token"), "only about this one");
-        *code.lock().unwrap() = 0;
-        store.set("a", "old").unwrap();
-        assert!(store.keeps("a"), "the Keychain has it again");
-    }
-
-    *code.lock().unwrap() = -67030;
-    store.set("a", "new").unwrap();
-    store.delete("a").unwrap();
-    assert_eq!(get("a"), None, "signed out of both");
-
-    *code.lock().unwrap() = -25293;
-    assert!(store.set("b", "secret").is_err());
-    assert_eq!(get("b"), None);
-}
-
-#[test]
-fn only_the_account_macos_refused_is_said_to_last_this_run() {
-    let code = std::sync::Arc::new(Mutex::new(-67030));
-    let store = ThisRun::new(Box::new(MacKeychain(Default::default(), code.clone())));
-    let alex = Account {
-        uuid: "alex".into(),
-        name: "Alex".into(),
-        ..notch()
-    };
-    store.set(&alex.uuid, "secret").unwrap();
-    *code.lock().unwrap() = 0;
-    store.set(UUID, "secret").unwrap();
-    assert_eq!(this_run_only(&store, &[notch()]), None);
-    let said = this_run_only(&store, &[notch(), alex.clone()]).unwrap();
-    assert!(said.starts_with("Alex: "), "{said}");
-    assert!(this_run_only(&store, &[alex]).is_some());
-}
-
-/// A sign-in the Keychain had, renewed while macOS can't verify the launcher.
-#[test]
-fn a_renewal_that_lasts_only_this_run_is_said_once() {
-    let _guard = unsaved_guard();
-    let _ = take_unsaved();
-    let (_, ep) = mock(|_| {});
-    let items = std::sync::Arc::new(MemoryStore::default());
-    signed_in(&items, &secrets("old-token", true));
-    let code = std::sync::Arc::new(Mutex::new(-67030));
-    let store = ThisRun::new(Box::new(MacKeychain(items, code)));
-    let status = session::refresh_with(&ep, Some("test-client"), &store, &notch(), &nowhere());
-    assert_eq!(status.state, session::State::Ready);
-    let said = take_unsaved().expect("the player is told");
-    assert!(said.contains("lasts only until you close it"), "{said}");
-    // The next renewal starts from the renewed token, not the one still in the Keychain.
-    let kept = secrets_in(&store, UUID).unwrap();
-    assert_eq!(kept.refresh_token, "ms-refresh-2");
-    keep_renewed(&store, UUID, "Notch", "renewed again").unwrap();
-    assert_eq!(take_unsaved(), None, "said once");
-    // Two accounts at once are both named.
-    for name in ["Alex", "Steve"] {
-        keep_renewed(&store, name, name, "renewed").unwrap();
-    }
-    let said = take_unsaved().unwrap();
-    assert!(
-        said.contains("Alex: ") && said.contains("Steve: "),
-        "{said}"
-    );
-}
-
-/// `account refresh` ends right after, and a renewed sign-in only in its memory with it.
-#[test]
-fn a_command_is_not_ready_with_a_sign_in_nobody_can_use_after_it() {
-    let status = |state| session::Status {
-        state,
-        expires_at: None,
-        message: "before".into(),
-    };
-    let unkept = || Some("Alex: not kept".to_string());
-    let ready = status(session::State::Ready).after_this_process(unkept());
-    assert_eq!(ready.state, session::State::Retry);
-    assert_eq!(ready.message, "Alex: not kept");
-    let needs = status(session::State::OwnershipRequired).after_this_process(unkept());
-    assert_eq!(needs.state, session::State::OwnershipRequired);
-    assert_eq!(needs.message, "before\nAlex: not kept");
-    let kept = status(session::State::Ready).after_this_process(None);
-    assert_eq!(kept.state, session::State::Ready);
-}
-
-/// Play renews the sign-in, then the game doesn't start.
-#[test]
-fn a_launch_that_fails_still_says_the_sign_in_lasts_only_this_run() {
-    let _guard = unsaved_guard();
-    let _ = take_unsaved();
-    let (_, ep) = mock(|_| {});
-    let items = std::sync::Arc::new(MemoryStore::default());
-    let stale = Secrets {
-        minecraft_expires_at: now() + 60,
-        ..secrets("old-token", true)
-    };
-    let mut accounts = signed_in(&items, &stale);
-    let code = std::sync::Arc::new(Mutex::new(-67030));
-    let store = ThisRun::new(Box::new(MacKeychain(items, code)));
-    launch(&ep, Some("test-client"), &store, &mut accounts).unwrap();
-    let said = with_unsaved(Some("The game's files are missing.".into())).unwrap();
-    assert!(
-        said.starts_with("The game's files are missing.\n"),
-        "{said}"
-    );
-    assert!(said.contains("lasts only until you close it"), "{said}");
-    let next = with_unsaved(Some("Another error.".into()));
-    assert_eq!(next.as_deref(), Some("Another error."), "said once");
 }
 
 /// Constructs native errors, without creating or reading any Keychain entry.
@@ -1604,22 +1015,20 @@ fn only_the_typed_macos_removed_executable_failure_gets_the_restart_message() {
     let failure = |code| {
         keyring::Error::PlatformFailure(Box::new(security_framework::base::Error::from_code(code)))
     };
-    assert_eq!(keyring_error(failure(100002)), MACOS_LAUNCHER_RESTART);
-    assert_eq!(keyring_error(failure(-67030)), MACOS_LAUNCHER_UNVERIFIED);
-    assert_eq!(keyring_error(failure(-25293)), macos_keychain_refused());
-    for code in [-25300, -25291, 100003] {
+    assert_eq!(write_error(failure(100002)), MACOS_LAUNCHER_RESTART);
+    for code in [-25300, -25293, -25291, 100003] {
         let error = failure(code);
         let original = error.to_string();
         assert_ne!(original, MACOS_LAUNCHER_RESTART);
-        assert_eq!(keyring_error(error), original);
+        assert_eq!(write_error(error), original);
     }
     let unrelated = keyring::Error::PlatformFailure(Box::new(std::io::Error::other(
         "OSStatus 100002: unrelated provider",
     )));
     let original = unrelated.to_string();
-    assert_eq!(keyring_error(unrelated), original, "not a string match");
+    assert_eq!(write_error(unrelated), original, "not a string match");
     assert_eq!(
-        keyring_error(keyring::Error::NoEntry),
+        write_error(keyring::Error::NoEntry),
         keyring::Error::NoEntry.to_string()
     );
 }
@@ -1642,7 +1051,6 @@ fn session_files_are_private_and_complete() {
         minecraft_expires_at: 1,
         xuid: Some("25".into()),
         owns: true,
-        owns_checked_at: 0,
     };
     let path = write_session_file(&dir, &account, &secrets).unwrap();
     let v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
@@ -1771,1000 +1179,6 @@ fn the_java_edition_plays_as_an_owner_even_offline() {
         java_player_with(&offline(), Some("test-client"), &store, &mut accounts).unwrap_err(),
         NoOwner::default().to_string()
     );
-}
-
-/// A secrets file of the test's own, gone first.
-fn secrets_file(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("horizon-secrets-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    dir.join("launcher").join(SECRETS_FILE)
-}
-
-fn remove_secrets_dir(path: &Path) {
-    let _ = std::fs::remove_dir_all(path.parent().unwrap().parent().unwrap());
-}
-
-/// The files beside the secrets file, by name.
-fn files_beside(path: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(path.parent().unwrap())
-        .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .collect();
-    names.sort();
-    names
-}
-
-#[test]
-fn the_secrets_file_keeps_sign_ins_across_starts() {
-    let path = secrets_file("starts");
-    let store = FileStore::new(path.clone());
-    assert!(store.persistent());
-    assert_eq!(store.get(UUID).unwrap(), None);
-    let signed_in = secrets("mc-secret", true);
-    let mut accounts = Accounts::default();
-    accounts.add(&store, notch(), &signed_in).unwrap();
-    // The next start reads the same file.
-    let again = FileStore::new(path.clone());
-    let read = secrets_in(&again, UUID).expect("kept across starts");
-    assert_eq!(
-        (read.minecraft_token, read.refresh_token, read.owns),
-        (signed_in.minecraft_token, signed_in.refresh_token, true)
-    );
-    // Never in accounts.json.
-    assert!(!serde_json::to_string(&accounts)
-        .unwrap()
-        .contains("mc-secret"));
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600, "only the player reads it");
-    }
-    // No temporary file left behind.
-    assert_eq!(
-        files_beside(&path),
-        [
-            "account-secrets.json",
-            "account-secrets.key",
-            "account-secrets.lock"
-        ]
-    );
-    // Signing the last account out removes the file.
-    accounts.remove(&again, UUID).unwrap();
-    assert_eq!(again.get(UUID).unwrap(), None);
-    assert!(!path.exists());
-    again.delete(UUID).unwrap();
-    remove_secrets_dir(&path);
-}
-
-#[test]
-fn a_broken_secrets_file_is_an_error_that_never_shows_it() {
-    let path = secrets_file("broken");
-    let store = FileStore::new(path.clone());
-    // Cut short, and a lone string: serde's own messages quote the latter.
-    for broken in [
-        "{\"a\":\"leaked-secret",
-        "\"leaked-secret\"",
-        "[\"leaked-secret\"]",
-    ] {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let sealed = store.seal(broken.as_bytes()).unwrap();
-        std::fs::write(&path, &sealed).unwrap();
-        let said = store.get("a").unwrap_err();
-        assert!(!said.contains("leaked-secret"), "{said}");
-        assert!(said.contains("line 1"), "{said}");
-        // Never written over: the secrets in it aren't lost in silence.
-        assert!(store.set("c", "four").is_err());
-        assert_eq!(std::fs::read(&path).unwrap(), sealed);
-    }
-    remove_secrets_dir(&path);
-}
-
-#[test]
-fn the_secrets_file_is_never_plain_text() {
-    let path = secrets_file("sealed");
-    let store = FileStore::new(path.clone());
-    store.set("a", "kept-secret").unwrap();
-    let bytes = std::fs::read(&path).unwrap();
-    assert!(bytes.starts_with(super::SEALED));
-    assert!(
-        !bytes.windows(11).any(|w| w == b"kept-secret"),
-        "the secret is encrypted"
-    );
-    assert_eq!(store.get("a").unwrap().as_deref(), Some("kept-secret"));
-    // Plain JSON, or one byte changed in the sealed file: refused, never quoted, never written over.
-    let mut changed = bytes.clone();
-    *changed.last_mut().unwrap() ^= 1;
-    for other in [b"{\"a\":\"leaked-secret\"}".to_vec(), changed] {
-        std::fs::write(&path, &other).unwrap();
-        let said = store.get("a").unwrap_err();
-        assert!(!said.contains("leaked-secret"), "{said}");
-        assert!(said.contains("Remove it and sign in again"), "{said}");
-        assert!(store.set("c", "four").is_err());
-        assert_eq!(std::fs::read(&path).unwrap(), other);
-    }
-    remove_secrets_dir(&path);
-}
-
-#[test]
-fn the_key_takes_the_install_secret_beside_the_file() {
-    let path = secrets_file("install");
-    let store = FileStore::new(path.clone());
-    store.set("a", "kept-secret").unwrap();
-    let secret = path.with_extension("key");
-    assert_eq!(std::fs::read(&secret).unwrap().len(), 32);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(&secret).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600, "only the player reads it");
-    }
-    // The same file in another install's folder, with a secret of its own: unreadable there.
-    let other = secrets_file("install-other");
-    let elsewhere = FileStore::new(other.clone());
-    elsewhere.set("b", "other-secret").unwrap();
-    std::fs::copy(&path, &other).unwrap();
-    let said = elsewhere.get("a").unwrap_err();
-    assert!(said.contains("Remove it and sign in again"), "{said}");
-    // Without its secret, the file can't be read either: no key is left to work out.
-    std::fs::remove_file(&secret).unwrap();
-    assert!(store.get("a").is_err());
-    assert!(!secret.exists(), "a read never makes a new secret");
-    remove_secrets_dir(&path);
-    remove_secrets_dir(&other);
-}
-
-#[test]
-fn a_file_sealed_under_the_old_key_is_read_and_sealed_again() {
-    use chacha20poly1305::{aead::Aead, KeyInit};
-    let path = secrets_file("format1");
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    // As launchers before format 2 wrote it.
-    let nonce = [7u8; 12];
-    let sealed = chacha20poly1305::ChaCha20Poly1305::new(&super::file_key_v1())
-        .encrypt(&nonce.into(), &b"{\"a\":\"old-secret\"}"[..])
-        .unwrap();
-    std::fs::write(&path, [b"HZSECv1\n".as_slice(), &nonce, &sealed].concat()).unwrap();
-    let store = FileStore::new(path.clone());
-    assert_eq!(store.get("a").unwrap().as_deref(), Some("old-secret"));
-    // Sealed again at once, under the install's secret, and still read.
-    let bytes = std::fs::read(&path).unwrap();
-    assert!(bytes.starts_with(b"HZSECv2\n"));
-    assert!(path.with_extension("key").exists());
-    assert_eq!(
-        FileStore::new(path.clone()).get("a").unwrap().as_deref(),
-        Some("old-secret")
-    );
-    remove_secrets_dir(&path);
-}
-
-const WRITER: &str = "HORIZON_TEST_SECRETS_WRITER";
-
-/// One of the processes [`processes_sharing_the_secrets_file_lose_nothing`] starts: does nothing
-/// unless it gives the file and the writer's number.
-#[test]
-#[ignore = "a child process of processes_sharing_the_secrets_file_lose_nothing"]
-fn secrets_file_writer() {
-    let Some(spec) = std::env::var_os(WRITER) else {
-        return;
-    };
-    let spec = spec.into_string().unwrap();
-    let (w, path) = spec.split_once(':').unwrap();
-    let store = FileStore::new(PathBuf::from(path));
-    for i in 0..25 {
-        store
-            .set(&format!("{w}-{i}"), &format!("secret-{w}-{i}"))
-            .unwrap();
-    }
-    if w == "0" {
-        store.delete("signed-out").unwrap();
-    }
-}
-
-#[test]
-fn processes_sharing_the_secrets_file_lose_nothing() {
-    let path = secrets_file("processes");
-    FileStore::new(path.clone()).set("signed-out", "x").unwrap();
-    let exe = std::env::current_exe().unwrap();
-    let writers: Vec<_> = (0..6)
-        .map(|w| {
-            std::process::Command::new(&exe)
-                .args([
-                    "--ignored",
-                    "--exact",
-                    "account::tests::secrets_file_writer",
-                    "--test-threads=1",
-                ])
-                .env(WRITER, format!("{w}:{}", path.display()))
-                .stdout(std::process::Stdio::null())
-                .spawn()
-                .unwrap()
-        })
-        .collect();
-    for mut writer in writers {
-        assert!(writer.wait().unwrap().success());
-    }
-    let store = FileStore::new(path.clone());
-    for w in 0..6 {
-        for i in 0..25 {
-            assert_eq!(
-                store.get(&format!("{w}-{i}")).unwrap(),
-                Some(format!("secret-{w}-{i}"))
-            );
-        }
-    }
-    assert_eq!(store.get("signed-out").unwrap(), None);
-    assert_eq!(
-        files_beside(&path),
-        [
-            "account-secrets.json",
-            "account-secrets.key",
-            "account-secrets.lock"
-        ]
-    );
-    remove_secrets_dir(&path);
-}
-
-/// A keychain that can be away (a Secret Service that didn't start, a dismissed unlock prompt),
-/// refuse some keys, or hold every call while `prompt` is held (an unlock prompt left open).
-#[derive(Default)]
-struct Keychain {
-    kept: MemoryStore,
-    away: std::sync::atomic::AtomicBool,
-    refuses: Mutex<Vec<String>>,
-    prompt: Mutex<()>,
-    /// Calls that reached it: each one could have been a prompt.
-    asked: std::sync::atomic::AtomicUsize,
-    /// Run once, right after the next call it didn't answer.
-    after_away: Mutex<Option<Box<dyn FnOnce() + Send>>>,
-    /// Run once, while it takes the next secret.
-    while_taking: Mutex<Option<Box<dyn FnOnce() + Send>>>,
-}
-
-impl Keychain {
-    fn answer(&self) -> Result<(), String> {
-        self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        drop(self.prompt.lock().unwrap());
-        if self.away.load(std::sync::atomic::Ordering::Relaxed) {
-            if let Some(then) = self.after_away.lock().unwrap().take() {
-                then();
-            }
-            return Err("The name org.freedesktop.secrets was not provided".into());
-        }
-        Ok(())
-    }
-    fn set_away(&self, away: bool) {
-        self.away.store(away, std::sync::atomic::Ordering::Relaxed);
-    }
-    fn asked(&self) -> usize {
-        self.asked.load(std::sync::atomic::Ordering::SeqCst)
-    }
-}
-
-/// One keychain seen by several launchers.
-struct Shared(Arc<Keychain>);
-
-impl SecretStore for Shared {
-    fn get(&self, key: &str) -> Result<Option<String>, String> {
-        self.0.answer()?;
-        self.0.kept.get(key)
-    }
-    fn set(&self, key: &str, secret: &str) -> Result<(), String> {
-        self.0.answer()?;
-        if self.0.refuses.lock().unwrap().iter().any(|k| k == key) {
-            return Err("the keychain is full".into());
-        }
-        if let Some(meanwhile) = self.0.while_taking.lock().unwrap().take() {
-            meanwhile();
-        }
-        self.0.kept.set(key, secret)
-    }
-    fn delete(&self, key: &str) -> Result<(), String> {
-        self.0.answer()?;
-        self.0.kept.delete(key)
-    }
-    fn persistent(&self) -> bool {
-        true
-    }
-}
-
-/// A launcher starting with this keychain and secrets file.
-fn launcher_with(keychain: &Arc<Keychain>, path: &Path) -> Layered {
-    Layered::new(
-        Box::new(Shared(keychain.clone())),
-        FileStore::new(path.to_path_buf()),
-    )
-}
-
-#[test]
-fn the_keychain_takes_back_what_the_file_kept_while_it_was_away() {
-    let path = secrets_file("recovery");
-    let keychain = Arc::new(Keychain::default());
-    // A is signed in while the keychain answers: no file.
-    launcher_with(&keychain, &path)
-        .set("A", "secret-a")
-        .unwrap();
-    assert!(!path.exists());
-    // A start the keychain misses: B goes to the file, and A can't be read.
-    keychain.set_away(true);
-    let missed = launcher_with(&keychain, &path);
-    missed.set("B", "secret-b").unwrap();
-    assert!(missed.get("A").is_err());
-    assert_eq!(missed.get("B").unwrap(), Some("secret-b".into()));
-    // The keychain is back: the next start hands it B, and the file is gone.
-    keychain.set_away(false);
-    let back = launcher_with(&keychain, &path);
-    assert_eq!(
-        (
-            keychain.kept.get("A").unwrap(),
-            keychain.kept.get("B").unwrap()
-        ),
-        (Some("secret-a".into()), Some("secret-b".into()))
-    );
-    assert_eq!(back.get("B").unwrap(), Some("secret-b".into()));
-    assert!(!path.exists());
-    remove_secrets_dir(&path);
-}
-
-#[test]
-fn a_launcher_on_the_file_keeps_working_after_another_hands_it_to_the_keychain() {
-    let path = secrets_file("running");
-    let keychain = Arc::new(Keychain::default());
-    keychain.set_away(true);
-    let running = launcher_with(&keychain, &path);
-    running.set("A", "secret-a").unwrap();
-    // The keychain comes back and a second launcher (or the CLI) starts.
-    keychain.set_away(false);
-    let second = launcher_with(&keychain, &path);
-    assert!(!path.exists());
-    // The first one still reads, renews and signs out.
-    assert_eq!(running.get("A").unwrap(), Some("secret-a".into()));
-    running.set("A", "renewed-a").unwrap();
-    assert_eq!(second.get("A").unwrap(), Some("renewed-a".into()));
-    running.delete("A").unwrap();
-    assert_eq!(
-        (second.get("A").unwrap(), keychain.kept.get("A").unwrap()),
-        (None, None)
-    );
-    assert!(!path.exists());
-    remove_secrets_dir(&path);
-}
-
-#[test]
-fn launchers_started_on_an_old_file_find_it_after_another_hands_it_over() {
-    let path = secrets_file("inherited");
-    // A previous run kept A in the file.
-    FileStore::new(path.clone()).set("A", "secret-a").unwrap();
-    // Two launchers start while the keychain is away: their hand-overs fail. One reads A then.
-    let keychain = Arc::new(Keychain::default());
-    keychain.set_away(true);
-    let read_before = launcher_with(&keychain, &path);
-    let never_read = launcher_with(&keychain, &path);
-    assert_eq!(read_before.get("A").unwrap(), Some("secret-a".into()));
-    // The keychain is back and a third launcher hands A over.
-    keychain.set_away(false);
-    launcher_with(&keychain, &path);
-    assert!(!path.exists());
-    // Both running launchers still read A.
-    assert_eq!(read_before.get("A").unwrap(), Some("secret-a".into()));
-    assert_eq!(never_read.get("A").unwrap(), Some("secret-a".into()));
-    remove_secrets_dir(&path);
-}
-
-#[test]
-fn a_hand_over_by_another_process_right_after_a_start_missed_the_keychain() {
-    let path = secrets_file("inherited-race");
-    FileStore::new(path.clone()).set("A", "secret-a").unwrap();
-    let keychain = Arc::new(Keychain::default());
-    keychain.set_away(true);
-    // The moment this start's hand-over fails, the keychain is back and another process hands A
-    // over (the keychain takes it, the file lets it go), before this start has done anything else.
-    *keychain.after_away.lock().unwrap() = Some(Box::new({
-        let (keychain, path) = (keychain.clone(), path.clone());
-        move || {
-            keychain.set_away(false);
-            keychain.kept.set("A", "secret-a").unwrap();
-            FileStore::new(path).delete("A").unwrap();
-        }
-    }));
-    let started = launcher_with(&keychain, &path);
-    assert!(!path.exists());
-    assert_eq!(started.get("A").unwrap(), Some("secret-a".into()));
-    remove_secrets_dir(&path);
-}
-
-#[test]
-fn a_secret_renewed_in_the_file_during_the_hand_over_is_found_after_the_next() {
-    let path = secrets_file("renewed-in-file");
-    let file = FileStore::new(path.clone());
-    file.set("A", "old-a").unwrap();
-    file.set("B", "secret-b").unwrap();
-    let keychain = Arc::new(Keychain::default());
-    // While this start hands A over, a launcher on the file renews A there; then the keychain
-    // refuses B, and this run stops asking it.
-    *keychain.while_taking.lock().unwrap() = Some(Box::new({
-        let path = path.clone();
-        move || FileStore::new(path).set("A", "renewed-a").unwrap()
-    }));
-    keychain.refuses.lock().unwrap().push("B".into());
-    let started = launcher_with(&keychain, &path);
-    assert_eq!(keychain.kept.get("A").unwrap(), Some("old-a".into()));
-    // Another start hands both over: this run, which hasn't read A since, still reads both, the
-    // renewed A.
-    keychain.refuses.lock().unwrap().clear();
-    launcher_with(&keychain, &path);
-    assert!(!path.exists());
-    assert_eq!(
-        (started.get("A").unwrap(), started.get("B").unwrap()),
-        (Some("renewed-a".into()), Some("secret-b".into()))
-    );
-    remove_secrets_dir(&path);
-}
-
-#[test]
-fn a_move_the_keychain_half_refuses_then_a_sign_out_leaves_no_copy() {
-    let path = secrets_file("half");
-    let keychain = Arc::new(Keychain::default());
-    keychain.set_away(true);
-    let away = launcher_with(&keychain, &path);
-    away.set("A", "secret-a").unwrap();
-    away.set("B", "secret-b").unwrap();
-    // Back, but it refuses B: A moves, B stays in the file.
-    keychain.set_away(false);
-    keychain.refuses.lock().unwrap().push("B".into());
-    let back = launcher_with(&keychain, &path);
-    assert_eq!(
-        (
-            keychain.kept.get("A").unwrap(),
-            keychain.kept.get("B").unwrap()
-        ),
-        (Some("secret-a".into()), None)
-    );
-    assert_eq!(back.get("B").unwrap(), Some("secret-b".into()));
-    // A signs out on that run, which stopped asking the keychain: no launcher reads A again...
-    back.delete("A").unwrap();
-    assert_eq!(back.get("A").unwrap(), None);
-    // (A start where the keychain still refuses B then reads A as "away": no secret either.)
-    assert_eq!(
-        launcher_with(&keychain, &path).get("A").ok().flatten(),
-        None
-    );
-    // ...and the keychain's copy goes at the first start it takes everything.
-    keychain.refuses.lock().unwrap().clear();
-    let later = launcher_with(&keychain, &path);
-    assert_eq!(
-        (keychain.kept.get("A").unwrap(), later.get("B").unwrap()),
-        (None, Some("secret-b".into()))
-    );
-    assert!(!path.exists());
-    remove_secrets_dir(&path);
-}
-
-#[test]
-fn a_keychain_waiting_on_a_prompt_never_holds_the_file_up() {
-    let path = secrets_file("prompt");
-    let keychain = Arc::new(Keychain::default());
-    keychain.set_away(true);
-    launcher_with(&keychain, &path)
-        .set("B", "secret-b")
-        .unwrap();
-    keychain.set_away(false);
-    // An unlock prompt nobody answers yet, while one launcher signs A in.
-    let prompt = keychain.prompt.lock().unwrap();
-    let asked = keychain.asked();
-    let signing_in = {
-        let (keychain, path) = (keychain.clone(), path.clone());
-        std::thread::spawn(move || {
-            Layered {
-                keychain: Box::new(Shared(keychain)),
-                file: FileStore::new(path),
-                away: Default::default(),
-                parked: Default::default(),
-            }
-            .set("A", "secret-a")
-        })
-    };
-    while keychain.asked() == asked {
-        std::thread::sleep(Duration::from_millis(1));
-    }
-    // Another process still reads and writes the file meanwhile.
-    let (done, said) = std::sync::mpsc::channel();
-    let other = path.clone();
-    std::thread::spawn(move || {
-        let file = FileStore::new(other);
-        let _ = done.send((file.get("B"), file.set("C", "secret-c")));
-    });
-    let (read, written) = said
-        .recv_timeout(Duration::from_secs(10))
-        .expect("the file waited on the keychain's prompt");
-    assert_eq!((read.unwrap(), written), (Some("secret-b".into()), Ok(())));
-    // The prompt is answered: A goes to the keychain, B and C are still in the file.
-    drop(prompt);
-    signing_in.join().unwrap().unwrap();
-    let file = FileStore::new(path.clone());
-    assert_eq!(keychain.kept.get("A").unwrap(), Some("secret-a".into()));
-    assert_eq!(
-        (
-            file.get("A").unwrap(),
-            file.get("B").unwrap(),
-            file.get("C").unwrap()
-        ),
-        (None, Some("secret-b".into()), Some("secret-c".into()))
-    );
-    remove_secrets_dir(&path);
-}
-
-/// A start handing the file's A to the keychain, held up mid-way by an unlock prompt, while a
-/// launcher already running does `meanwhile` to A. The running one waits for the hand-over instead
-/// of racing it, and goes on once the prompt is answered.
-fn hand_over_racing(
-    name: &str,
-    meanwhile: impl FnOnce(&Layered) + Send + 'static,
-) -> (Arc<Keychain>, PathBuf) {
-    let path = secrets_file(name);
-    let keychain = Arc::new(Keychain::default());
-    // Started before the file had anything: it asked the keychain nothing.
-    let running = launcher_with(&keychain, &path);
-    // A run the keychain missed kept A in the file.
-    FileStore::new(path.clone()).set("A", "old-a").unwrap();
-    let prompt = keychain.prompt.lock().unwrap();
-    let asked = keychain.asked();
-    let starting = {
-        let (keychain, path) = (keychain.clone(), path.clone());
-        std::thread::spawn(move || drop(launcher_with(&keychain, &path)))
-    };
-    while keychain.asked() == asked {
-        std::thread::sleep(Duration::from_millis(1));
-    }
-    let racing = std::thread::spawn(move || meanwhile(&running));
-    std::thread::sleep(Duration::from_millis(100));
-    assert_eq!(
-        keychain.asked(),
-        asked + 1,
-        "the running launcher reached the keychain during the hand-over"
-    );
-    drop(prompt);
-    starting.join().unwrap();
-    racing.join().unwrap();
-    (keychain, path)
-}
-
-#[test]
-fn a_hand_over_never_brings_back_an_account_signed_out_meanwhile() {
-    let (keychain, path) = hand_over_racing("race-sign-out", |running| {
-        running.delete("A").unwrap();
-    });
-    assert_eq!(keychain.kept.get("A").unwrap(), None);
-    assert_eq!(launcher_with(&keychain, &path).get("A").unwrap(), None);
-    assert!(!path.exists());
-    remove_secrets_dir(&path);
-}
-
-#[test]
-fn a_hand_over_never_writes_over_a_token_renewed_meanwhile() {
-    let (keychain, path) = hand_over_racing("race-renewal", |running| {
-        running.set("A", "renewed-a").unwrap();
-    });
-    assert_eq!(keychain.kept.get("A").unwrap(), Some("renewed-a".into()));
-    assert_eq!(
-        launcher_with(&keychain, &path).get("A").unwrap(),
-        Some("renewed-a".into())
-    );
-    assert!(!path.exists());
-    remove_secrets_dir(&path);
-}
-
-#[test]
-fn the_secrets_file_counts_only_sign_ins() {
-    let path = secrets_file("counts");
-    let file = FileStore::new(path.clone());
-    assert!(!file.holds_secrets());
-    file.put("A", SIGNED_OUT).unwrap();
-    assert!(!file.holds_secrets(), "a sign-out mark alone");
-    file.put("B", "secret-b").unwrap();
-    assert!(file.holds_secrets());
-    std::fs::write(&path, "{\"B\":\"secret-b").unwrap();
-    assert!(!file.holds_secrets(), "a file that can't be read");
-    remove_secrets_dir(&path);
-}
-
-#[test]
-fn a_dismissed_prompt_is_asked_once_a_run() {
-    let path = secrets_file("dismissed");
-    FileStore::new(path.clone()).set("A", "secret-a").unwrap();
-    let keychain = Arc::new(Keychain::default());
-    keychain.set_away(true);
-    // The start asks once to hand A over; nothing after asks again.
-    let run = launcher_with(&keychain, &path);
-    assert_eq!(keychain.asked(), 1);
-    run.set("B", "secret-b").unwrap();
-    run.set("A", "renewed-a").unwrap();
-    assert_eq!(run.get("A").unwrap(), Some("renewed-a".into()));
-    assert!(run.get("never-signed-in").is_err());
-    run.delete("B").unwrap();
-    assert_eq!(run.get("B").unwrap(), None);
-    assert_eq!(keychain.asked(), 1);
-    remove_secrets_dir(&path);
-}
-
-/// A keyring that never answers until the test lets it go: a stuck Secret Service daemon
-/// (#12179).
-struct Silent {
-    hung: Arc<Mutex<()>>,
-    asked: Arc<std::sync::atomic::AtomicUsize>,
-}
-
-impl Silent {
-    fn answer(&self) {
-        self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        drop(self.hung.lock().unwrap());
-    }
-}
-
-impl SecretStore for Silent {
-    fn get(&self, _: &str) -> Result<Option<String>, String> {
-        self.answer();
-        Ok(None)
-    }
-    fn set(&self, _: &str, _: &str) -> Result<(), String> {
-        self.answer();
-        Ok(())
-    }
-    fn delete(&self, _: &str) -> Result<(), String> {
-        self.answer();
-        Ok(())
-    }
-    fn persistent(&self) -> bool {
-        true
-    }
-}
-
-/// How long the tests' keyrings get: short, the behaviour is the same as with [`KEYCHAIN_WAIT`].
-const SILENT_WAIT: Duration = Duration::from_millis(300);
-
-/// A launcher's store with an account lock of its own. [`Layered`] takes the process-wide one,
-/// which any test running beside this one can hold, and a Play behind a held lock says something
-/// else about a silent keyring than one that isn't.
-struct OwnLock(Layered, Mutex<()>);
-
-impl SecretStore for OwnLock {
-    fn get(&self, key: &str) -> Result<Option<String>, String> {
-        self.0.get(key)
-    }
-    fn set(&self, key: &str, secret: &str) -> Result<(), String> {
-        self.0.set(key, secret)
-    }
-    fn delete(&self, key: &str) -> Result<(), String> {
-        self.0.delete(key)
-    }
-    fn persistent(&self) -> bool {
-        self.0.persistent()
-    }
-    fn operations(&self) -> &Mutex<()> {
-        &self.1
-    }
-}
-
-#[test]
-fn a_keyring_that_never_answers_ends_play_with_what_is_wrong() {
-    let path = secrets_file("silent");
-    let hung = Arc::new(Mutex::new(()));
-    let held = hung.lock().unwrap();
-    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let keyring = Silent {
-        hung: hung.clone(),
-        asked: asked.clone(),
-    };
-    let launcher = Layered::new(
-        Box::new(Bounded::new(keyring, SILENT_WAIT)),
-        FileStore::new(path.clone()),
-    );
-    let store = Arc::new(OwnLock(launcher, Mutex::default()));
-    let mut accounts = signed_in(&MemoryStore::default(), &secrets("mc-token", true));
-    let started = Instant::now();
-    // The window's sign-in check at start-up asks first, and holds the account lock meanwhile.
-    let checking = {
-        let store = store.clone();
-        std::thread::spawn(move || session::status_with_progress(store.as_ref(), UUID, &|_| {}))
-    };
-    while asked.load(std::sync::atomic::Ordering::SeqCst) == 0 {
-        std::thread::sleep(Duration::from_millis(1));
-    }
-    // Then Play, behind it.
-    let (done, played) = std::sync::mpsc::channel();
-    {
-        let store = store.clone();
-        std::thread::spawn(move || {
-            let _ = done.send(launch(
-                &offline(),
-                Some("test-client"),
-                store.as_ref(),
-                &mut accounts,
-            ));
-        });
-    }
-    let refused = played
-        .recv_timeout(Duration::from_secs(10))
-        .expect("Play waited on the keyring forever")
-        .unwrap_err();
-    assert!(started.elapsed() < Duration::from_secs(5));
-    let status = checking.join().unwrap();
-    assert_eq!(status.state, session::State::Retry);
-    // Not "sign in with an account that owns Minecraft": the player is signed in.
-    let said = format!(
-        "Can't read Notch's sign-in: {}",
-        keyring_no_answer(SILENT_WAIT)
-    );
-    assert_eq!(refused.keyring.as_deref(), Some(said.as_str()));
-    assert_eq!(
-        (refused.to_string(), refused.in_window()),
-        (said.clone(), said)
-    );
-    // The next start asks the keyring again, and says it didn't answer.
-    let restarted = Layered::new(
-        Box::new(Bounded::new(
-            Silent {
-                hung: hung.clone(),
-                asked: asked.clone(),
-            },
-            SILENT_WAIT,
-        )),
-        FileStore::new(path.clone()),
-    );
-    let restarted = OwnLock(restarted, Mutex::default());
-    let mut accounts = signed_in(&MemoryStore::default(), &secrets("mc-token", true));
-    let refused = launch(&offline(), Some("test-client"), &restarted, &mut accounts).unwrap_err();
-    assert_eq!(
-        refused.keyring,
-        Some(format!(
-            "Can't read Notch's sign-in: {}",
-            keyring_no_answer(SILENT_WAIT)
-        ))
-    );
-    drop(held);
-    remove_secrets_dir(&path);
-}
-
-#[test]
-fn a_keyring_given_up_on_is_not_asked_again_until_it_answers() {
-    let hung = Arc::new(Mutex::new(()));
-    let held = hung.lock().unwrap();
-    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let keyring = Bounded::new(
-        Silent {
-            hung: hung.clone(),
-            asked: asked.clone(),
-        },
-        SILENT_WAIT,
-    );
-    let started = Instant::now();
-    assert_eq!(keyring.get("A"), Err(keyring_no_answer(SILENT_WAIT)));
-    assert!(started.elapsed() >= SILENT_WAIT);
-    // Still stuck: the next calls fail at once, without a second call piling up behind it.
-    let again = Instant::now();
-    assert_eq!(
-        keyring.set("A", "secret-a"),
-        Err(keyring_no_answer(SILENT_WAIT))
-    );
-    assert!(again.elapsed() < SILENT_WAIT);
-    assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1);
-    // It answers at last: it is asked again, and its answers come back.
-    drop(held);
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while keyring.delete("A").is_err() {
-        assert!(Instant::now() < deadline, "the late answer never counted");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert_eq!(keyring.get("A"), Ok(None));
-}
-
-/// What a read of a [`SecretStore`] ends with.
-type Found = Result<Option<String>, String>;
-
-/// A wallet that holds each read until the test answers it.
-#[derive(Default)]
-struct Prompts {
-    waiting: Mutex<HashMap<String, std::sync::mpsc::Sender<Found>>>,
-    asked: std::sync::atomic::AtomicUsize,
-    /// Answers every read at once.
-    open: std::sync::atomic::AtomicBool,
-}
-
-impl Prompts {
-    fn answer(&self, key: &str, answer: Found) {
-        let read = self.waiting.lock().unwrap().remove(key).unwrap();
-        read.send(answer).unwrap();
-    }
-    fn asked(&self) -> usize {
-        self.asked.load(std::sync::atomic::Ordering::SeqCst)
-    }
-}
-
-struct SharedPrompts(Arc<Prompts>);
-
-impl SecretStore for SharedPrompts {
-    fn get(&self, key: &str) -> Result<Option<String>, String> {
-        self.0
-            .asked
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        if self.0.open.load(std::sync::atomic::Ordering::SeqCst) {
-            return Ok(Some(format!("secret-{key}")));
-        }
-        let (answer, read) = std::sync::mpsc::channel();
-        self.0.waiting.lock().unwrap().insert(key.into(), answer);
-        read.recv().unwrap()
-    }
-    fn set(&self, _: &str, _: &str) -> Result<(), String> {
-        Ok(())
-    }
-    fn delete(&self, _: &str) -> Result<(), String> {
-        Ok(())
-    }
-    fn persistent(&self) -> bool {
-        true
-    }
-}
-
-/// Waits until `done`, for what a keyring thread does after it got its answer.
-fn until(what: &str, done: impl Fn() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !done() {
-        assert!(Instant::now() < deadline, "never happened: {what}");
-        std::thread::sleep(Duration::from_millis(2));
-    }
-}
-
-/// A launcher whose two reads at the start, of A and B, both wait on the wallet's prompt and were
-/// given up on.
-struct TwoReads {
-    wallet: Arc<Prompts>,
-    calls: Arc<Mutex<Calls>>,
-    late: &'static std::sync::atomic::AtomicU64,
-    run: Layered,
-    path: PathBuf,
-}
-
-impl TwoReads {
-    fn start(name: &str) -> Self {
-        let path = secrets_file(name);
-        let wallet = Arc::new(Prompts::default());
-        let late: &'static _ = Box::leak(Box::default());
-        let bounded = Bounded::wallet(SharedPrompts(wallet.clone()), SILENT_WAIT, late);
-        let calls = bounded.calls.clone();
-        let run = Layered::new(Box::new(bounded), FileStore::new(path.clone()));
-        std::thread::scope(|reads| {
-            for key in ["A", "B"] {
-                let run = &run;
-                reads.spawn(move || {
-                    assert_eq!(run.get(key), Err(keyring_no_answer(SILENT_WAIT)));
-                });
-            }
-        });
-        assert_eq!(wallet.asked(), 2);
-        Self {
-            wallet,
-            calls,
-            late,
-            run,
-            path,
-        }
-    }
-    fn late(&self) -> u64 {
-        self.late.load(std::sync::atomic::Ordering::SeqCst)
-    }
-    fn answer(&self, key: &str, answer: Found) {
-        let before = self.calls.lock().unwrap().running;
-        self.wallet.answer(key, answer);
-        until("the read ends", || {
-            self.calls.lock().unwrap().running < before
-        });
-    }
-}
-
-#[test]
-fn a_wallet_unlocked_late_is_read_again_once_every_waiting_read_has_ended() {
-    for (first, last) in [("A", "B"), ("B", "A")] {
-        let start = TwoReads::start(&format!("late-{first}"));
-        // Reading again now would only find the other read still waiting.
-        start.answer(first, Ok(Some("a secret".into())));
-        assert_eq!(start.late(), 0, "{last} is still waiting");
-        assert!(start.run.get(first).is_err());
-        start.answer(last, Ok(Some("a secret".into())));
-        assert_eq!(start.late(), 1, "nothing waits any more");
-        start
-            .wallet
-            .open
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-        for key in ["A", "B"] {
-            assert_eq!(start.run.get(key), Ok(Some(format!("secret-{key}"))));
-        }
-        // Renewals go to the wallet again, not to the file.
-        start.run.set("A", "renewed").unwrap();
-        assert!(!start.path.exists());
-        assert_eq!(start.late(), 1);
-        remove_secrets_dir(&start.path);
-    }
-}
-
-#[test]
-fn a_prompt_dismissed_late_is_not_shown_again_whatever_else_answered() {
-    let dismissed = || Err("the prompt was dismissed".to_string());
-    for refused_first in [true, false] {
-        let start = TwoReads::start(&format!("dismissed-late-{refused_first}"));
-        if refused_first {
-            start.answer("A", dismissed());
-            start.answer("B", Ok(None));
-        } else {
-            start.answer("B", Ok(None));
-            start.answer("A", dismissed());
-        }
-        assert_eq!(start.late(), 0);
-        assert_eq!(start.run.get("A"), dismissed());
-        assert!(start.run.get("B").is_err());
-        assert_eq!(start.wallet.asked(), 2, "no third prompt");
-        remove_secrets_dir(&start.path);
-    }
-}
-
-#[test]
-fn a_late_answer_waits_for_a_read_not_given_up_on_yet() {
-    let wallet = Arc::new(Prompts::default());
-    let late: &'static std::sync::atomic::AtomicU64 = Box::leak(Box::default());
-    let count = || late.load(std::sync::atomic::Ordering::SeqCst);
-    let wait = Duration::from_secs(1);
-    let run = Bounded::wallet(SharedPrompts(wallet.clone()), wait, late);
-    std::thread::scope(|reads| {
-        let first = reads.spawn(|| run.get("A"));
-        std::thread::sleep(wait / 2);
-        let second = reads.spawn(|| run.get("B"));
-        assert_eq!(first.join().unwrap(), Err(keyring_no_answer(wait)));
-        wallet.answer("A", Ok(None));
-        until("the first read ends", || {
-            run.calls.lock().unwrap().stuck == 0
-        });
-        assert_eq!(count(), 0, "the second read is under way");
-        wallet.answer("B", Ok(None));
-        assert_eq!(second.join().unwrap(), Ok(None));
-    });
-    until("the window hears of it", || count() == 1);
-}
-
-#[test]
-fn only_the_wallet_counts_late_answers_and_keeps_a_late_refusal() {
-    // The macOS and Windows keychains, and the Tailscale token's: each call stands alone there.
-    let keychain = Arc::new(Prompts::default());
-    let run = Bounded::new(SharedPrompts(keychain.clone()), SILENT_WAIT);
-    let before = late_answers();
-    for answer in [Ok(None), Err("denied".to_string())] {
-        assert_eq!(run.get("A"), Err(keyring_no_answer(SILENT_WAIT)));
-        keychain.answer("A", answer);
-        until("the read ends", || run.calls.lock().unwrap().running == 0);
-        // A sign-in saved next isn't refused for a read denied before it.
-        assert_eq!(run.set("B", "secret-b"), Ok(()));
-    }
-    assert_eq!(late_answers(), before);
-}
-
-#[test]
-fn signing_out_while_the_keychain_is_away_forgets_its_copy() {
-    let path = secrets_file("sign-out");
-    let keychain = Arc::new(Keychain::default());
-    launcher_with(&keychain, &path)
-        .set("A", "secret-a")
-        .unwrap();
-    keychain.set_away(true);
-    let away = launcher_with(&keychain, &path);
-    away.delete("A").unwrap();
-    assert_eq!(away.get("A").unwrap(), None);
-    // The keychain's copy goes at the first start it answers, and the file with it.
-    keychain.set_away(false);
-    let back = launcher_with(&keychain, &path);
-    assert_eq!(
-        (back.get("A").unwrap(), keychain.kept.get("A").unwrap()),
-        (None, None)
-    );
-    assert!(!path.exists());
-    remove_secrets_dir(&path);
 }
 
 #[test]
@@ -2952,73 +1366,6 @@ fn refresh_serializes_with_sign_out_and_cannot_restore_a_deleted_credential() {
     assert!(store.get(UUID).unwrap().is_none());
 }
 
-/// A keyring that names an account lock file, as the system's does; what it keeps is in a file,
-/// so that processes share it.
-struct SystemLike(FileStore, PathBuf);
-
-impl SecretStore for SystemLike {
-    fn get(&self, key: &str) -> Result<Option<String>, String> {
-        self.0.get(key)
-    }
-    fn set(&self, key: &str, secret: &str) -> Result<(), String> {
-        self.0.set(key, secret)
-    }
-    fn delete(&self, key: &str) -> Result<(), String> {
-        self.0.delete(key)
-    }
-    fn persistent(&self) -> bool {
-        true
-    }
-    fn lock_file(&self) -> Option<PathBuf> {
-        Some(self.1.clone())
-    }
-}
-
-/// The Linux launcher's store over such a keyring, its files in `dir`.
-fn linux_launcher(dir: &Path) -> Layered {
-    let keyring = SystemLike(
-        FileStore::new(dir.join("keyring").join(SECRETS_FILE)),
-        dir.join("account-session.lock"),
-    );
-    Layered::new(Box::new(keyring), FileStore::new(dir.join(SECRETS_FILE)))
-}
-
-#[test]
-fn launcher_processes_take_turns_at_an_account() {
-    // The other process is this test again, told the folder and whether to find the account busy.
-    const OTHER: &str = "HORIZON_TEST_OTHER_LAUNCHER";
-    if let Ok(spec) = std::env::var(OTHER) {
-        let (busy, dir) = spec.split_once(':').unwrap();
-        let launcher = linux_launcher(Path::new(dir));
-        let taken = session::lock_within(&launcher, Some(Duration::ZERO));
-        assert_eq!(
-            taken.err().as_deref(),
-            (busy == "busy").then_some(session::BUSY)
-        );
-        return;
-    }
-    let dir = tempfile::tempdir().unwrap();
-    let other = |busy: &str| {
-        let out = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--include-ignored",
-                "--exact",
-                "account::tests::launcher_processes_take_turns_at_an_account",
-            ])
-            .env(OTHER, format!("{busy}:{}", dir.path().display()))
-            .output()
-            .unwrap();
-        let said = String::from_utf8_lossy(&out.stdout);
-        assert!(out.status.success() && said.contains("1 passed"), "{said}");
-    };
-    let launcher = linux_launcher(dir.path());
-    // Held as a renewal, a sign-out or a launch holds it.
-    let renewing = session::lock(&launcher).unwrap();
-    other("busy");
-    drop(renewing);
-    other("free");
-}
-
 #[test]
 fn a_damaged_saved_sign_in_is_not_overwritten_or_exposed() {
     let store = MemoryStore::default();
@@ -3173,7 +1520,6 @@ fn refresh_reports_real_service_steps_in_order() {
         &store,
         &notch(),
         &nowhere(),
-        true,
         &|phase| phases.borrow_mut().push(phase),
     );
     assert_eq!(status.state, session::State::Ready);
@@ -3224,23 +1570,6 @@ fn a_status_read_gives_up_behind_a_long_operation() {
 }
 
 #[test]
-fn a_poisoned_memory_store_and_operation_lock_recover() {
-    let store = MemoryStore::default();
-    store.set("kept", "secret").unwrap();
-    poison_lock(&store.0);
-    assert_eq!(store.get("kept").unwrap().as_deref(), Some("secret"));
-    store.set("next", "secret2").unwrap();
-    assert_eq!(store.get("next").unwrap().as_deref(), Some("secret2"));
-    store.delete("kept").unwrap();
-    assert!(store.get("kept").unwrap().is_none());
-    // The operation lock carries no state of its own: a poisoned one is taken again
-    // instead of failing every later account operation until the launcher restarts.
-    poison_lock(&store.1);
-    drop(session::lock(&store).unwrap());
-    assert!(session::lock_within(&store, Some(std::time::Duration::ZERO)).is_ok());
-}
-
-#[test]
 fn a_launch_as_another_account_leaves_the_selected_one() {
     let store = MemoryStore::default();
     // Notch is signed in, owns the game and is selected; Alex is listed but no longer has
@@ -3280,11 +1609,11 @@ fn a_launch_as_another_account_leaves_the_selected_one() {
 
 #[test]
 fn temporary_poll_outage_preserves_device_code_until_recovery() {
-    let (m, ep) = mock(|m| m.temporary_poll_failures = 1);
+    let (m, ep) = mock(|m| m.temporary_poll_failures = 3);
     let code = device_code(&ep, "test-client").unwrap();
     assert!(matches!(
         poll(&ep, "test-client", &code).unwrap(),
-        Poll::Busy
+        Poll::Retry(_)
     ));
     assert!(matches!(
         poll(&ep, "test-client", &code).unwrap(),
@@ -3299,6 +1628,17 @@ fn temporary_poll_outage_preserves_device_code_until_recovery() {
         1
     );
 }
+#[test]
+fn invalid_configuration_errors_are_not_retryable() {
+    assert!(transient_network(ureq::ErrorKind::Dns));
+    assert!(!transient_network(ureq::ErrorKind::InvalidUrl));
+    assert!(!transient_network(ureq::ErrorKind::ProxyUnauthorized));
+    assert_eq!(
+        contact_error("Microsoft", ureq::ErrorKind::Dns),
+        "Could not reach Microsoft (Dns). Check your internet connection."
+    );
+}
+
 #[test]
 fn declined_registration_is_terminal_without_network_retries() {
     let (m, ep) = mock(|m| m.poll_error = Some("invalid_client"));
@@ -3345,41 +1685,6 @@ fn cancelled_and_expired_flows_stop_without_polling() {
             .count(),
         0
     );
-}
-
-#[test]
-fn joining_a_service_id_tells_mojangs_session_server() {
-    let (m, ep) = mock(|_| {});
-    let session = ep.minecraft.replace("/mc", "/session");
-    let store = MemoryStore::default();
-    signed_in(&store, &secrets("mc-token", true));
-    session::join_server_with(
-        &ep,
-        &session,
-        Some("test-client"),
-        &store,
-        &notch(),
-        &nowhere(),
-        "svc-42",
-    )
-    .unwrap();
-    let joins = {
-        let m = m.lock().unwrap();
-        m.log.iter().filter(|(_, p, _)| p.contains("/join")).count()
-    };
-    assert_eq!(joins, 1);
-    // Mojang refuses: the error says to sign in again.
-    m.lock().unwrap().join_refused = true;
-    let refused = session::join_server_with(
-        &ep,
-        &session,
-        Some("test-client"),
-        &store,
-        &notch(),
-        &nowhere(),
-        "svc-42",
-    );
-    assert!(refused.unwrap_err().contains("Sign in again"));
 }
 
 #[test]
@@ -3440,749 +1745,4 @@ fn native_sign_out_reports_busy_without_blocking_or_forgetting_the_account() {
     accounts.remove_when_idle(&store, UUID).unwrap();
     assert!(accounts.selected().is_none());
     assert!(store.get(UUID).unwrap().is_none());
-}
-
-/// Saving a launch's renewed profiles waits on the accounts lock only when a profile actually
-/// changed: a trusted Play beside a background renewal renews nothing, so it saves nothing and
-/// does not wait for that renewal; a changed name or skin is still saved under the lock.
-#[test]
-fn save_renewed_skips_the_lock_when_nothing_changed() {
-    let store = Arc::new(MemoryStore::default());
-    let dir = std::env::temp_dir().join(format!(
-        "horizon-launcher-save-unchanged-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let file = dir.join("accounts.json");
-    let accounts = signed_in(&store, &secrets("mc-token", true));
-    accounts.save_to(&file).unwrap();
-
-    let holding = session::lock(&*store).unwrap();
-    let (tx, rx) = std::sync::mpsc::channel();
-    let shared = store.clone();
-    let unchanged = accounts.clone();
-    let path = file.clone();
-    std::thread::spawn(move || {
-        let _ = tx.send(unchanged.save_renewed_to(&*shared, &path));
-    });
-    assert_eq!(
-        rx.recv_timeout(Duration::from_secs(10)),
-        Ok(Ok(())),
-        "nothing changed: no wait on the lock another operation holds"
-    );
-
-    let mut changed = accounts.clone();
-    changed.accounts[0].skin = Some(("https://textures.example/notch".into(), "classic".into()));
-    let (tx, rx) = std::sync::mpsc::channel();
-    let shared = store.clone();
-    let path = file.clone();
-    std::thread::spawn(move || {
-        let _ = tx.send(changed.save_renewed_to(&*shared, &path));
-    });
-    assert_eq!(
-        rx.recv_timeout(Duration::from_millis(500)),
-        Err(std::sync::mpsc::RecvTimeoutError::Timeout),
-        "a changed profile still waits for the synchronized save"
-    );
-    drop(holding);
-    assert_eq!(rx.recv_timeout(Duration::from_secs(10)), Ok(Ok(())));
-    assert!(
-        Accounts::load_from(&file).accounts[0].skin.is_some(),
-        "the changed profile was saved"
-    );
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// An "owns the game" answer younger than a day, with a token that needs no renewal, starts Play
-/// without asking the services, and the gate says to ask again once the game runs; an older one
-/// is asked again at Play. A "no" from that later check blocks the next Play.
-#[test]
-fn a_recent_ownership_answer_is_trusted_for_a_day() {
-    let (m, ep) = mock(|_| {});
-    let store = MemoryStore::default();
-    let paths = || -> Vec<String> {
-        let log = std::mem::take(&mut m.lock().unwrap().log);
-        log.into_iter().map(|(_, p, _)| p).collect()
-    };
-    let recent = Secrets {
-        owns_checked_at: now() - 3600,
-        ..secrets("mc-token", true)
-    };
-    let mut accounts = signed_in(&store, &recent);
-    let pass = launch(&ep, Some("test-client"), &store, &mut accounts).unwrap();
-    assert!(paths().is_empty(), "nothing asked");
-    assert_eq!(pass.recheck.as_deref(), Some(UUID));
-    assert!(
-        pass.owner.is_none(),
-        "a trusted answer plays, it does not download"
-    );
-    assert_eq!(pass.session.unwrap().1.minecraft_token, "mc-token");
-
-    let old = Secrets {
-        owns_checked_at: now() - 25 * 3600,
-        ..secrets("mc-token", true)
-    };
-    let mut accounts = signed_in(&store, &old);
-    let pass = launch(&ep, Some("test-client"), &store, &mut accounts).unwrap();
-    assert_eq!(
-        paths(),
-        ["/mc/entitlements/mcstore", "/mc/minecraft/profile"]
-    );
-    assert!(pass.recheck.is_none());
-    assert!(
-        kept(&store).owns_checked_at + 60 > now(),
-        "the answer's time kept"
-    );
-
-    // The check after the game started says no: the next Play is refused.
-    m.lock().unwrap().owns_game = false;
-    let status = session::refresh_account(
-        &ep,
-        Some("test-client"),
-        &store,
-        &notch(),
-        &nowhere(),
-        false,
-        &|_| {},
-    );
-    assert_eq!(status.state, session::State::OwnershipRequired);
-    assert_eq!(
-        paths(),
-        ["/mc/entitlements/mcstore"],
-        "no renewal it didn't need"
-    );
-    assert_eq!(
-        launch(&ep, Some("test-client"), &store, &mut accounts).unwrap_err(),
-        NoOwner::default()
-    );
-}
-
-/// A trusted kept "yes" lets Play start, but downloading Mojang's files needs the services'
-/// current yes: the fresh gate asks again, and a fresh "no" refuses the download (and is kept).
-#[test]
-fn a_trusted_answer_does_not_authorize_a_download() {
-    let (m, ep) = mock(|_| {});
-    let store = MemoryStore::default();
-    let recent = Secrets {
-        owns_checked_at: now() - 3600,
-        ..secrets("mc-token", true)
-    };
-    let mut accounts = signed_in(&store, &recent);
-    let pass = launch_fresh(&ep, Some("test-client"), &store, &mut accounts).unwrap();
-    assert_eq!(pass.owner.unwrap().0.name, "Notch");
-    assert!(
-        pass.recheck.is_none(),
-        "asked now, nothing to recheck later"
-    );
-    assert_eq!(
-        m.lock()
-            .unwrap()
-            .log
-            .iter()
-            .map(|(_, p, _)| p.as_str())
-            .collect::<Vec<_>>(),
-        ["/mc/entitlements/mcstore", "/mc/minecraft/profile"],
-        "the services were asked despite the trusted answer"
-    );
-
-    m.lock().unwrap().owns_game = false;
-    assert_eq!(
-        launch_fresh(&ep, Some("test-client"), &store, &mut accounts).unwrap_err(),
-        NoOwner::default(),
-        "a fresh no refuses the download"
-    );
-    assert!(!kept(&store).owns, "the fresh no was kept");
-}
-
-/// Play doesn't wait for another account operation (a renewal in the background) when its own
-/// token needs none: it reads the keychain beside it.
-#[test]
-fn play_does_not_wait_for_a_renewal_its_token_does_not_need() {
-    let store = Arc::new(MemoryStore::default());
-    let recent = Secrets {
-        owns_checked_at: now(),
-        ..secrets("mc-token", true)
-    };
-    let mut accounts = signed_in(&store, &recent);
-    let _renewal = session::lock(&*store).unwrap();
-    let (tx, rx) = std::sync::mpsc::channel();
-    let shared = store.clone();
-    std::thread::spawn(move || {
-        let pass = launch(&offline(), Some("test-client"), &*shared, &mut accounts);
-        let _ = tx.send(pass.map(|p| p.session.is_some()));
-    });
-    let played = rx.recv_timeout(Duration::from_secs(10));
-    assert_eq!(played, Ok(Ok(true)), "it played with its session at once");
-}
-
-/// But an answer too old to trust is not used beside another operation's lock: Play waits for
-/// it, asks the services under the lock, and saves the "no" over the kept "yes".
-#[test]
-fn play_waits_beside_a_renewal_when_its_ownership_answer_is_stale() {
-    let (m, ep) = mock(|m| m.owns_game = false);
-    let store = Arc::new(MemoryStore::default());
-    // Owns, with a fresh token, but the answer was never asked in the trust window.
-    let mut accounts = signed_in(&store, &secrets("mc-token", true));
-    let renewal = session::lock(&*store).unwrap();
-    let (tx, rx) = std::sync::mpsc::channel();
-    let shared = store.clone();
-    std::thread::spawn(move || {
-        let pass = launch(&ep, Some("test-client"), &*shared, &mut accounts);
-        let _ = tx.send(pass.map(|p| p.session.is_some()));
-    });
-    assert_eq!(
-        rx.recv_timeout(Duration::from_millis(500)),
-        Err(std::sync::mpsc::RecvTimeoutError::Timeout),
-        "it waits for the operation holding the keychain"
-    );
-    drop(renewal);
-    assert_eq!(
-        rx.recv_timeout(Duration::from_secs(10)),
-        Ok(Err(NoOwner::default())),
-        "the services' no refuses this Play"
-    );
-    assert!(!kept(&store).owns, "the no was saved over the kept yes");
-    let _ = m;
-}
-
-/// The launcher renews a usable token in the background once it has less than six hours left,
-/// not before, and never one that needs a new sign-in.
-#[test]
-fn tokens_renew_in_the_background_under_six_hours_left() {
-    let at = now();
-    let left = |secs: u64, state| session::Status {
-        state,
-        expires_at: Some(at + secs),
-        message: String::new(),
-    };
-    assert!(session::renew_ahead(
-        &left(5 * 3600, session::State::Ready),
-        at
-    ));
-    assert!(!session::renew_ahead(
-        &left(7 * 3600, session::State::Ready),
-        at
-    ));
-    assert!(session::renew_ahead(
-        &left(60, session::State::NeedsRefresh),
-        at
-    ));
-    assert!(!session::renew_ahead(
-        &left(60, session::State::SignInRequired),
-        at
-    ));
-    assert!(!session::renew_ahead(
-        &left(60, session::State::OwnershipRequired),
-        at
-    ));
-    // A transient failure kept its expiry: re-inspected on the periodic check while the
-    // token is inside the renewal window, so it can recover. With no expiry read the status
-    // came from a keychain/lock failure, not the network: never due, or the periodic check
-    // would re-read (and re-prompt to unlock) the keychain every `RENEW_CHECK_EVERY`.
-    assert!(session::renew_ahead(
-        &left(5 * 3600, session::State::Retry),
-        at
-    ));
-    assert!(!session::renew_ahead(
-        &session::Status {
-            state: session::State::Retry,
-            expires_at: None,
-            message: String::new(),
-        },
-        at
-    ));
-    assert!(!session::renew_ahead(
-        &left(7 * 3600, session::State::Retry),
-        at
-    ));
-}
-
-/// A listener that answers its one connection with `reply`, stops writing and waits for the
-/// launcher to hang up; then it and its thread end. Its port.
-fn answering(reply: &'static [u8]) -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    std::thread::spawn(move || {
-        if let Ok((mut stream, _)) = listener.accept() {
-            let _ = stream.write_all(reply);
-            let _ = stream.shutdown(std::net::Shutdown::Write);
-            let _ = stream.read_to_end(&mut Vec::new());
-        }
-    });
-    port
-}
-
-/// A listener that answers a TLS handshake with plain HTTP, as a broken proxy or a captive portal
-/// would. Its port.
-fn not_tls() -> u16 {
-    answering(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n")
-}
-
-/// A loopback port the tests own that nothing listens on: the local end of a connection held open
-/// for the whole run, so no other program can take the port. Connecting to it is refused.
-fn refused_port() -> u16 {
-    static HELD: OnceLock<(std::net::TcpStream, std::net::TcpStream)> = OnceLock::new();
-    let (client, _) = HELD.get_or_init(|| {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let client = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-        (client, listener.accept().unwrap().0)
-    });
-    client.local_addr().unwrap().port()
-}
-
-/// What a secret looks like in the log: as text, or as the decimal bytes ureq prints a cut-off
-/// header line in.
-fn leaks(text: &str) -> bool {
-    text.contains("SECRET") || text.contains("83, 69, 67, 82, 69, 84")
-}
-
-#[test]
-fn a_failed_handshake_says_the_secure_connection_failed() {
-    let url = format!("https://127.0.0.1:{}/xsts?code=SECRET", not_tls());
-    assert_eq!(
-        send(
-            request_to("POST", &url),
-            Some(Body::Json(json!({"token": "SECRET"}))),
-            "Xbox Live"
-        )
-        .unwrap_err(),
-        "Could not reach Xbox Live: the secure connection failed. Check your internet connection."
-    );
-}
-
-#[test]
-fn the_card_and_the_log_never_have_the_url() {
-    let refused = refused_port();
-    let urls = [
-        format!("https://127.0.0.1:{}/xsts?code=SECRET", not_tls()),
-        format!("http://127.0.0.1:{refused}/ms/token?code=SECRET"),
-    ];
-    for url in urls {
-        let Err(ureq::Error::Transport(e)) = request_to("GET", &url).inner.call() else {
-            panic!("{url} answered");
-        };
-        let (shown, logged) = transport_failure("Xbox Live", &e);
-        for text in [&shown, &logged] {
-            assert!(
-                !text.contains("SECRET")
-                    && !text.contains("code=")
-                    && !text.contains("/ms")
-                    && !text.contains("/xsts")
-            );
-            assert!(!text.contains("127.0.0.1"), "{text}");
-        }
-        assert!(
-            logged.starts_with("could not reach Xbox Live: "),
-            "{logged}"
-        );
-        assert!(
-            logged.len() > "could not reach Xbox Live: ".len() + 10,
-            "{logged}"
-        );
-    }
-}
-
-#[test]
-fn each_transport_failure_has_its_clause() {
-    use std::io::{Error as IoError, ErrorKind as Io};
-    use ureq::rustls::{CertificateError as Cert, Error as Tls};
-    use ureq::ErrorKind as K;
-    let tls = |e: Tls| IoError::new(Io::InvalidData, e);
-    let cases = [
-        (
-            K::Dns,
-            Some("resolve dns name 'x:443'"),
-            Some(IoError::other("no such host")),
-            Some("the server's address could not be found (DNS)"),
-        ),
-        (
-            K::ConnectionFailed,
-            Some("Connect error"),
-            Some(Io::ConnectionRefused.into()),
-            Some("the connection was refused"),
-        ),
-        (
-            K::ConnectionFailed,
-            Some("Connect error"),
-            Some(Io::ConnectionReset.into()),
-            Some("the connection was reset"),
-        ),
-        (
-            K::Io,
-            None,
-            Some(Io::ConnectionAborted.into()),
-            Some("the connection closed unexpectedly"),
-        ),
-        (
-            K::ConnectionFailed,
-            Some("Connect error"),
-            Some(Io::TimedOut.into()),
-            Some("the connection timed out"),
-        ),
-        (
-            K::Io,
-            None,
-            Some(Io::WouldBlock.into()),
-            Some("the connection timed out"),
-        ),
-        (
-            K::ConnectionFailed,
-            Some("Connect error"),
-            Some(IoError::other("unreachable")),
-            Some("the connection failed"),
-        ),
-        (
-            K::ConnectionFailed,
-            Some("tls connection init failed"),
-            Some(Io::UnexpectedEof.into()),
-            Some("the secure connection was cut off"),
-        ),
-        (
-            K::ConnectionFailed,
-            Some("tls connection init failed"),
-            Some(tls(Tls::InvalidCertificate(Cert::UnknownIssuer))),
-            Some("the secure connection was refused (certificate not trusted)"),
-        ),
-        (
-            K::ConnectionFailed,
-            Some("tls connection init failed"),
-            Some(tls(Tls::InvalidCertificate(Cert::Expired))),
-            Some("the secure connection was refused (certificate out of date; check your clock)"),
-        ),
-        (
-            K::ConnectionFailed,
-            Some("tls connection init failed"),
-            Some(tls(Tls::DecryptError)),
-            Some("the secure connection failed"),
-        ),
-        (
-            K::ProxyConnect,
-            None,
-            None,
-            Some("the proxy could not connect"),
-        ),
-        (
-            K::ProxyUnauthorized,
-            None,
-            None,
-            Some("the proxy requires authentication or rejected its credentials"),
-        ),
-        (
-            K::InvalidProxyUrl,
-            None,
-            None,
-            Some("the proxy setting is not valid"),
-        ),
-        (K::Io, None, Some(IoError::other("broken")), None),
-        (K::BadStatus, Some("Status line not ASCII"), None, None),
-        (K::TooManyRedirects, None, None, None),
-    ];
-    for (kind, message, io, clause) in cases {
-        let mut causes: Vec<&(dyn std::error::Error + 'static)> = Vec::new();
-        if let Some(io) = &io {
-            causes.push(io);
-            if let Some(inner) = io.get_ref() {
-                causes.push(inner);
-            }
-        }
-        assert_eq!(
-            reason(kind, message, &causes),
-            clause,
-            "{kind:?} {message:?} {io:?}"
-        );
-    }
-}
-
-#[test]
-fn an_untrusted_certificate_reaches_the_card_through_the_io_error() {
-    let io = std::io::Error::new(
-        std::io::ErrorKind::InvalidData,
-        ureq::rustls::Error::InvalidCertificate(ureq::rustls::CertificateError::UnknownIssuer),
-    );
-    let ureq::Error::Transport(e) = ureq::Error::from(io) else {
-        unreachable!()
-    };
-    let (shown, logged) = transport_failure("Xbox Live", &e);
-    assert_eq!(
-        shown,
-        "Could not reach Xbox Live: the secure connection was refused (certificate not trusted). Check your internet connection."
-    );
-    assert_eq!(
-        logged,
-        "could not reach Xbox Live: Io; io=InvalidData; tls=UnknownIssuer"
-    );
-}
-
-/// The transport error a request to `url` through `agent` ends in.
-fn transport_error(agent: &ureq::Agent, url: &str) -> ureq::Transport {
-    match agent.post(url).call() {
-        Err(ureq::Error::Transport(e)) => e,
-        other => panic!("{url}: {other:?}"),
-    }
-}
-
-#[test]
-fn a_cut_off_header_never_reaches_the_log() {
-    // A response that ends inside a header line: ureq quotes the line's bytes in its error.
-    let port = answering(b"HTTP/1.1 302 Found\r\nLocation: https://example.com/?code=SECRET");
-    let e = transport_error(
-        &builder().build(),
-        &format!("http://127.0.0.1:{port}/ms/token"),
-    );
-    let (shown, logged) = transport_failure("Microsoft", &e);
-    assert!(!leaks(&shown) && !leaks(&logged), "{shown} / {logged}");
-    assert_eq!(logged, "could not reach Microsoft: Io; io=InvalidInput");
-}
-
-#[test]
-fn a_certificate_for_another_name_never_reaches_the_log() {
-    use ureq::rustls::pki_types::ServerName;
-    // webpki lists the certificate's names, URI names too, and rustls prints them.
-    let mismatch = ureq::rustls::Error::InvalidCertificate(
-        ureq::rustls::CertificateError::NotValidForNameContext {
-            expected: ServerName::try_from("xsts.auth.xboxlive.com").unwrap(),
-            presented: vec!["https://example.com/?code=SECRET".into()],
-        },
-    );
-    let io = std::io::Error::new(std::io::ErrorKind::InvalidData, mismatch);
-    let ureq::Error::Transport(e) = ureq::Error::from(io) else {
-        unreachable!()
-    };
-    let (shown, logged) = transport_failure("XSTS", &e);
-    assert!(!leaks(&shown) && !leaks(&logged), "{shown} / {logged}");
-    assert_eq!(
-        logged,
-        "could not reach XSTS: Io; io=InvalidData; tls=NotValidForName"
-    );
-}
-
-#[test]
-fn a_proxy_setting_s_query_never_reaches_the_log() {
-    // ureq keeps a port-less proxy address's query in its host, and quotes it when DNS fails.
-    let agent = builder()
-        .proxy(ureq::Proxy::new("http://proxy.invalid?code=SECRET").unwrap())
-        .resolver(|_: &str| -> std::io::Result<Vec<std::net::SocketAddr>> {
-            Err(std::io::ErrorKind::NotFound.into())
-        })
-        .build();
-    let e = transport_error(&agent, "http://example.com/xsts");
-    let (shown, logged) = transport_failure("XSTS", &e);
-    assert!(!leaks(&shown) && !leaks(&logged), "{shown} / {logged}");
-    assert_eq!(
-        shown,
-        "Could not reach XSTS: the server's address could not be found (DNS). Check your internet connection."
-    );
-    assert_eq!(logged, "could not reach XSTS: Dns; io=NotFound");
-}
-
-#[test]
-fn a_closed_stderr_still_gives_the_card() {
-    struct Closed;
-    impl Write for Closed {
-        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
-            Err(std::io::ErrorKind::BrokenPipe.into())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Err(std::io::ErrorKind::BrokenPipe.into())
-        }
-    }
-    let refused = refused_port();
-    let url = format!("http://127.0.0.1:{refused}/ms/token");
-    assert_eq!(
-        send_logging_to(&mut Closed, request_to("POST", &url), None, "Microsoft").unwrap_err(),
-        "Could not reach Microsoft: the connection was refused. Check your internet connection."
-    );
-}
-
-#[test]
-fn an_unknown_oauth_code_is_never_shown() {
-    let unknown = json!({"error": "SECRET_code", "error_description": "SECRET"});
-    assert_eq!(oauth_error(&unknown), "Microsoft sign-in failed.");
-    // The known codes keep their own messages.
-    assert_eq!(
-        oauth_error(&json!({"error": "expired_token"})),
-        "The sign-in code expired. Start again."
-    );
-}
-
-#[test]
-fn a_service_host_on_this_computer_points_at_the_hosts_file() {
-    // `localhost` resolves to this computer only, as a service host the hosts file sends here.
-    // The system's answer, its IPv4 addresses only: the port is held on 127.0.0.1, and on `::1`
-    // another program may listen on the same number.
-    let url = format!("http://localhost:{}/ms/token", refused_port());
-    let ipv4 = |netloc: &str| -> std::io::Result<Vec<SocketAddr>> {
-        let addrs = ureq::Resolver::resolve(&System, netloc)?;
-        Ok(addrs.into_iter().filter(SocketAddr::is_ipv4).collect())
-    };
-    let file = if cfg!(windows) {
-        r"C:\Windows\System32\drivers\etc\hosts"
-    } else {
-        "/etc/hosts"
-    };
-    assert_eq!(
-        send(request_through(ipv4, None, "POST", &url), None, "Microsoft").unwrap_err(),
-        format!(
-            "Could not reach Microsoft: localhost resolves to this computer. Check the hosts file \
-             ({file}) and any DNS blocker or VPN."
-        )
-    );
-}
-
-/// A resolver that answers every name with `addr` and counts how often it is asked.
-fn counting(addr: SocketAddr) -> (impl ureq::Resolver, Arc<std::sync::atomic::AtomicUsize>) {
-    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let counted = calls.clone();
-    let resolver = move |_: &str| -> std::io::Result<Vec<SocketAddr>> {
-        counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        Ok(vec![addr])
-    };
-    (resolver, calls)
-}
-
-#[test]
-fn the_hint_comes_from_the_addresses_the_request_tried() {
-    let here = SocketAddr::from(([127, 0, 0, 1], refused_port()));
-    let (resolver, calls) = counting(here);
-    let request = request_through(resolver, None, "POST", "http://xsts.test/xsts/authorize");
-    assert_eq!(
-        send(request, None, "XSTS").unwrap_err(),
-        format!(
-            "Could not reach XSTS: xsts.test resolves to this computer. Check the hosts file \
-             ({}) and any DNS blocker or VPN.",
-            if cfg!(windows) {
-                r"C:\Windows\System32\drivers\etc\hosts"
-            } else {
-                "/etc/hosts"
-            }
-        )
-    );
-    // The request's own lookup, and none after the failure.
-    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
-}
-
-#[test]
-fn a_request_through_a_proxy_gets_no_hosts_file_hint() {
-    // The proxy is refused; its address is loopback, but the service's name was never looked up.
-    let port = refused_port();
-    let (resolver, _) = counting(SocketAddr::from(([127, 0, 0, 1], port)));
-    let proxy = ureq::Proxy::new(format!("http://127.0.0.1:{port}")).unwrap();
-    let request = request_through(
-        resolver,
-        Some(proxy),
-        "POST",
-        "http://xsts.test/xsts/authorize",
-    );
-    assert_eq!(
-        send(request, None, "XSTS").unwrap_err(),
-        "Could not reach XSTS: the connection was refused. Check your internet connection."
-    );
-}
-
-#[test]
-fn only_a_host_name_resolving_here_alone_blames_the_hosts_file() {
-    let ip = |s: &str| s.parse::<std::net::IpAddr>().unwrap();
-    for here in [
-        ["127.0.0.1"],
-        ["127.5.6.7"],
-        ["::1"],
-        ["0.0.0.0"],
-        ["::"],
-        ["::ffff:127.0.0.1"],
-        ["::ffff:0.0.0.0"],
-    ] {
-        assert!(points_here(&here.map(ip)), "{here:?}");
-    }
-    assert!(points_here(&[ip("127.0.0.1"), ip("::1")]));
-    // A routable address keeps the usual wording, even next to a loopback one.
-    assert!(!points_here(&[ip("20.190.160.1")]));
-    assert!(!points_here(&[ip("127.0.0.1"), ip("20.190.160.1")]));
-    assert!(!points_here(&[]));
-    // An address is used as it is: the hosts file isn't involved.
-    let refused = format!("http://127.0.0.1:{}/ms/token", refused_port());
-    assert_eq!(
-        send(request_to("POST", &refused), None, "Microsoft").unwrap_err(),
-        "Could not reach Microsoft: the connection was refused. Check your internet connection."
-    );
-}
-
-/// A request to `first.test`, whose server redirects to `other.test`; `other` is what the
-/// resolver does with that name.
-fn redirected(
-    other: impl Fn() -> std::io::Result<Vec<SocketAddr>> + Send + Sync + 'static,
-) -> Request {
-    let server = SocketAddr::from((
-        [127, 0, 0, 1],
-        answering(
-            b"HTTP/1.1 302 Found\r\nLocation: http://other.test/x\r\nContent-Length: 0\r\n\r\n",
-        ),
-    ));
-    let resolver = move |netloc: &str| -> std::io::Result<Vec<SocketAddr>> {
-        if netloc.starts_with("first.test:") {
-            Ok(vec![server])
-        } else {
-            other()
-        }
-    };
-    request_through(resolver, None, "GET", "http://first.test/start")
-}
-
-#[test]
-fn a_redirect_to_a_local_host_gives_no_hint_for_the_first() {
-    let refused = SocketAddr::from(([127, 0, 0, 1], refused_port()));
-    assert_eq!(
-        send(redirected(move || Ok(vec![refused])), None, "XSTS").unwrap_err(),
-        "Could not reach XSTS: the connection was refused. Check your internet connection."
-    );
-}
-
-#[test]
-fn a_redirect_that_fails_its_lookup_leaves_no_earlier_one() {
-    let missing = || Err(std::io::ErrorKind::NotFound.into());
-    assert_eq!(
-        send(redirected(missing), None, "XSTS").unwrap_err(),
-        "Could not reach XSTS: the server's address could not be found (DNS). Check your internet \
-         connection."
-    );
-}
-
-#[test]
-fn unexpired_token_returning_401_is_refreshed_and_retried() {
-    let (m, ep) = mock(|m| {
-        m.owns_game = true;
-        m.reject_token = Some("Bearer stale-token".into());
-    });
-    let account = Account {
-        provider: Default::default(),
-        uuid: UUID.into(),
-        name: "Notch".into(),
-        skin: None,
-        cape: None,
-    };
-    let secrets = Secrets {
-        provider: Provider::Microsoft,
-        refresh_token: "ms-refresh-1".into(),
-        sign_in_required: false,
-        minecraft_token: "stale-token".into(),
-        minecraft_expires_at: now() + 86_400,
-        xuid: Some("xuid-1".into()),
-        owns: true,
-        owns_checked_at: 0,
-    };
-    let Check::Owns(got, renewed) =
-        check_with(&ep, Some("test-client"), &account, secrets, false, &|_| {})
-    else {
-        panic!("expected Check::Owns after 401 refresh");
-    };
-    assert_eq!(got.uuid, UUID);
-    assert_eq!(renewed.minecraft_token, "mc-token");
-    let log = &m.lock().unwrap().log;
-    assert!(log.iter().any(|(_, p, _)| p == "/ms/token"));
-    assert_eq!(
-        log.iter()
-            .filter(|(_, p, _)| p == "/mc/entitlements/mcstore")
-            .count(),
-        2
-    );
 }

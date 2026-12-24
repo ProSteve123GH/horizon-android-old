@@ -325,6 +325,7 @@ impl Loading {
                     self.title_drawn = false;
                     self.ui_at = Some(Instant::now());
                 }
+            }
             Err(e) => {
                 self.error = Some(e);
                 event_loop.exit();

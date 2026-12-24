@@ -21,6 +21,8 @@ serde_json = "1"
 horizon-world = { path = "../../../crates/horizon-world" }
 horizon-platform = { path = "../../../crates/horizon-platform", features = ["world"] }
 horizon-telemetry = { path = "../../../crates/horizon-telemetry", default-features = false }
+[patch.crates-io]
+libmimalloc-sys = { path = "../../../third_party/libmimalloc-sys" }
 ''', encoding='utf-8')
     (root / 'src/main.rs').write_text(RUST, encoding='utf-8')
     subprocess.run(['cargo', 'run', '--quiet', '--manifest-path', str(root / 'Cargo.toml')],
