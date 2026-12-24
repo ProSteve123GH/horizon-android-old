@@ -44,11 +44,30 @@ horizon_core = { path = "stubs/horizon_core" }
     (root / 'src/lib.rs').write_text('''#![allow(dead_code)]
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 mod osk { pub enum Output { Text(String), Backspace, Enter, Close } }
+mod resource_source {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    pub fn metadata_fingerprint(metadata: &std::fs::Metadata) -> std::io::Result<u64> {
+        let mut hash = DefaultHasher::new();
+        metadata.len().hash(&mut hash);
+        metadata.modified()?.hash(&mut hash);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            (metadata.dev(), metadata.ino(), metadata.ctime(), metadata.ctime_nsec()).hash(&mut hash);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            metadata.creation_time().hash(&mut hash);
+        }
+        Ok(hash.finish())
+    }
+}
 #[path = "../../../../crates/horizon-client/src/ime_edit.rs"] mod ime_edit;
 #[path = "../../../../crates/horizon-client/src/content_files.rs"] mod content_files;
 #[path = "../../../../crates/horizon-client/src/official_install_cache.rs"] mod official_install_cache;
 #[path = "../../../../crates/horizon-client-render/src/gfx/upload_budget.rs"] mod upload_budget;
-#[path = "../../../../crates/horizon-client-render/src/zip.rs"] mod archive_reader;
+#[path = "../../../../crates/horizon-assets/src/zip.rs"] mod archive_reader;
 #[path = "../../../../crates/horizon-client/src/android/search_queue.rs"] mod search_queue;
 #[path = "../../../../crates/horizon-client-render/src/graphics_startup.rs"] mod graphics_startup;
 #[path = "../../../../crates/horizon-client/src/android_resources.rs"] mod android_resources;
