@@ -9,6 +9,9 @@ path = "../horizon-client/src/android_main.rs"
 crate-type = ["cdylib"]
 
 [dependencies]
+# The shared gameplay source and generated host code name the API as `mod_api`
+# (horizon-mod-vocab, as horizon-client and horizon-client-lib depend on it).
+mod_api = { package = "horizon-mod-vocab", path = "../horizon-mod-vocab" }
 horizon-client-render = { path = "../horizon-client-render" }
 horizon-chat-filter = { path = "../horizon-chat-filter" }
 horizon-narrator = { path = "../horizon-narrator" }
@@ -55,7 +58,7 @@ horizon-shaders = { path = "../horizon-shaders" }
 horizon-friends = { path = "../horizon-friends" }
 # Native mod discovery shares the upstream index. Java mods are not supported.
 horizon-mods = { path = "../horizon-mods", default-features = false, features = ["index"] }
-wgpu = { version = "30.0.1", default-features = false, features = ["std", "parking_lot", "vulkan", "metal", "wgsl", "naga-ir"] }
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "vulkan", "metal", "wgsl", "naga-ir"] }
 winit = { version = "0.30.13", features = ["android-native-activity"] }
 pollster = "0.4"
 bytemuck = { version = "1.24", features = ["derive"] }
@@ -68,7 +71,7 @@ serde_json = { version = "1.0.151", features = ["raw_value"] }
 base64 = "0.22"
 # hlsl-out: the gfx.rs tests translate every shader as wgpu's DirectX 12 backend does. A normal feature,
 # not a dev-dependency's, so builds, tests and examples share one build of naga, wgpu and this crate.
-naga = { version = "30.0.1", features = ["wgsl-in", "hlsl-out"] }
+naga = { version = "31.0.1", features = ["wgsl-in", "hlsl-out"] }
 # Sound (ALSA on Linux); the `audio` feature. Voice chat needs cpal capture on Android.
 cpal = { version = "0.16", optional = true }
 symphonia = { version = "0.5", default-features = false, features = ["ogg", "vorbis"] }

@@ -11755,8 +11755,13 @@ impl Game<'_> {
                                 .iter()
                                 .filter(|s| s.ms >= 0.5)
                                 .map(|s| {
-                                    if s.cpu_ms < s.ms * 0.9 {
-                                        format!("{} {:.1}/{:.1}", s.name, s.ms, s.cpu_ms)
+                                    if s.cpu_ms.is_some_and(|cpu| cpu < s.ms * 0.9) {
+                                        format!(
+                                            "{} {:.1}/{:.1}",
+                                            s.name,
+                                            s.ms,
+                                            s.cpu_ms.unwrap_or(0.0)
+                                        )
                                     } else {
                                         format!("{} {:.1}", s.name, s.ms)
                                     }
