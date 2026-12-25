@@ -272,6 +272,8 @@ pub fn controls_profile_dir(home: &Path, stable_id: u32) -> PathBuf {
     }
 }
 
+// Kept for the Android test harnesses / JNI surface.
+#[allow(dead_code)]
 pub fn ensure_controls_profile_dir(home: &Path, stable_id: u32) -> std::io::Result<PathBuf> {
     let root = resolve(home);
     if !is_real_dir(&root) {
