@@ -28,7 +28,8 @@ fn snapshot(launch: &LaunchArguments, enabled: Option<&str>) -> RuntimeEnvironme
     )
 }
 
-/// Capture the process's physical facts once; a later call (a second launch in the same Android process) keeps the first snapshot.
+/// Capture the process's physical facts once; a later call (a second launch
+/// in the same Android process) keeps the first snapshot.
 pub fn capture(launch: &LaunchArguments) {
     let _ = ENVIRONMENT.set(snapshot(
         launch,

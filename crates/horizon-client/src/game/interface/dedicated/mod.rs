@@ -43,6 +43,9 @@ pub(in crate::game) mod ban_screen;
 mod biome_regions;
 mod missing_mods;
 mod safe_mode;
+// Re-exported for the horizon-client library and its entry startup; the
+// Android cdylib does not compile entry, so rustc calls it unused there only.
+#[allow(unused_imports)]
 pub(crate) use missing_mods::is_missing_mods_refusal;
 pub(super) mod events;
 mod management;

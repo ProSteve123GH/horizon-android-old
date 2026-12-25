@@ -132,7 +132,11 @@ use resource_loader::{
 use window_handler::ClientQuit;
 // `Action` here is the title screen's buttons (`title::Action`).
 use self::api_values::TryIntoApi;
+// Re-exported for the horizon-client library and its entry startup; the
+// Android cdylib does not compile entry, so rustc calls it unused there only.
+#[allow(unused_imports)]
 pub(crate) use api_values::{block_jump_factor, block_speed_factor, is_ladder};
+#[allow(unused_imports)]
 pub(crate) use graphics_tuning::exit_if_supervisor_is_gone;
 use horizon_client::actions::Action as Mapping;
 use horizon_client::spans::{startup, time as span};
@@ -191,11 +195,19 @@ pub(crate) use launch_options::Options;
 // mod_api instead, so rustc reports it as unused in that build only.
 #[allow(unused_imports)]
 pub use native_block_entity_draw::BlockEntityDraw;
+// Re-exported for the horizon-client library and its entry startup; the
+// Android cdylib does not compile entry, so rustc calls it unused there only.
+#[allow(unused_imports)]
 pub use native_claimed_items::{HeldItemSlot, ModEvent};
+#[allow(unused_imports)]
 pub use native_components::NativeComponentError;
+#[allow(unused_imports)]
 pub use native_configs::ConfigFile;
+#[allow(unused_imports)]
 pub use native_data_maps::DataMapType;
+#[allow(unused_imports)]
 pub use native_hooks::{PhantomSpawnResult, Shake, SleepProblem};
+#[allow(unused_imports)]
 pub use native_mob_draw::{MobRender, PlayerRender};
 use std::{
     cell::{Cell, RefCell},

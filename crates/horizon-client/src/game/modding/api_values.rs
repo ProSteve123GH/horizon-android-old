@@ -91,6 +91,9 @@ pub(crate) fn behavior_block(
 ) -> Option<horizon_world::level::states::BlockId> {
     Some(behaviours.block(default_state(block)?))
 }
+// Re-exported for the horizon-client library and its entry startup; the
+// Android cdylib does not compile entry, so rustc calls it unused there only.
+#[allow(unused_imports)]
 pub(crate) use super::native_ground::alter_ground;
 pub(in crate::game) use super::native_worldgen::prepare as prepare_block_states;
 pub(in crate::game) use block_state::install as install_block_states;
@@ -1208,6 +1211,9 @@ pub(crate) mod loot_values;
 mod particle_values;
 pub(in crate::game) use horizon_gameplay::api_values::package_snapshot::install_packages;
 pub(crate) use horizon_gameplay::api_values::package_snapshot::package_inventory;
+// Re-exported for the horizon-client library and its entry startup; the
+// Android cdylib does not compile entry, so rustc calls it unused there only.
+#[allow(unused_imports)]
 pub(crate) use loot_values::{dispatch_loot_condition, dispatch_loot_function};
 #[cfg(test)]
 #[path = "api_values/small_values.rs"]
