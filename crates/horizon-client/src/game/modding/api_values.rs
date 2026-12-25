@@ -1210,6 +1210,9 @@ pub(crate) mod loot_values;
 #[path = "api_values/particle_values.rs"]
 mod particle_values;
 pub(in crate::game) use horizon_gameplay::api_values::package_snapshot::install_packages;
+// Re-exported for the horizon-client library and its entry startup; the
+// Android cdylib does not compile entry, so rustc calls it unused there only.
+#[allow(unused_imports)]
 pub(crate) use horizon_gameplay::api_values::package_snapshot::package_inventory;
 // Re-exported for the horizon-client library and its entry startup; the
 // Android cdylib does not compile entry, so rustc calls it unused there only.

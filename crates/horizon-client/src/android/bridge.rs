@@ -2171,7 +2171,8 @@ impl Controller {
         let pings = Arc::clone(&self.server_pings);
         std::thread::spawn(move || {
             let result = horizon_client::net::ping(&address, Duration::from_secs(4));
-            let state = crate::servers::Ping::from_result(result);
+            let state =
+                crate::servers::Ping::from_result(result.map_err(|error| error.to_string()));
             pings
                 .lock()
                 .unwrap_or_else(|error| error.into_inner())

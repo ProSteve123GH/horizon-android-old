@@ -851,7 +851,9 @@ pub(super) fn hud(
         let text_x = ICON + 4.0;
         let w = lines
             .iter()
-            .map(|(t, _, talker)| game.native_text_width(batch, t) + if *talker { 10.0 } else { 0.0 })
+            .map(|(t, _, talker)| {
+                game.native_text_width(batch, t) + if *talker { 10.0 } else { 0.0 }
+            })
             .fold(0.0, f32::max)
             + text_x
             + 2.0 * PAD;

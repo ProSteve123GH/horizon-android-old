@@ -37,7 +37,7 @@ pub fn capture(launch: &LaunchArguments) {
     ));
 }
 
-pub(crate) fn get() -> &'static RuntimeEnvironment {
+pub fn get() -> &'static RuntimeEnvironment {
     ENVIRONMENT
         .get()
         .expect("process runtime environment captured before registration")
