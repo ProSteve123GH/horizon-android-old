@@ -8,6 +8,10 @@ license.workspace = true
 path = "../horizon-client/src/android_main.rs"
 crate-type = ["cdylib"]
 
+[build-dependencies]
+horizon-game-discovery = { path = "../horizon-game-discovery" }
+horizon-mod-api-gen = { path = "../horizon-mod-api-gen" }
+
 [dependencies]
 # The shared gameplay source and generated host code name the API as `mod_api`
 # (horizon-mod-vocab, as horizon-client and horizon-client-lib depend on it).
