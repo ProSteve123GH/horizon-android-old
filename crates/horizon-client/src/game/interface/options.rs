@@ -733,8 +733,6 @@ impl Game<'_> {
                 }
                 Event::NativeSettings(i) => self.native_settings_refresh(i),
                 Event::NativeSetting(i, j) => self.native_setting_event(i, j),
-                // WebAssembly mod settings pages are replaced by native ones.
-                Event::ModSettings(_) => {}
                 Event::Credits => self.open_win_screen(false, super::win::Finish::Options),
                 Event::HudEditor => self.open_hud_editor(true),
                 // AccessibilityOptionsScreen's link button: ConfirmLinkScreen

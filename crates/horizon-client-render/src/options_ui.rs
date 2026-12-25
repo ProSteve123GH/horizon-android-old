@@ -1870,8 +1870,6 @@ pub(crate) enum Act {
     PvpPreset,
     /// PvP & HUD's Edit HUD button.
     HudEditor,
-    /// The installed native mod's settings page.
-    ModSettings(usize),
     /// A native mod's key (mod, key) waits for a key; a button of its page.
     /// A key a native mod registered (mod, mapping) waits for a key, or is reset.
     ModKey(usize, usize),
@@ -2061,9 +2059,6 @@ pub enum Event {
     CopyAgentDetails,
     #[cfg(target_os = "android")]
     TouchControls,
-    /// Open the mod's own settings page (capability `ui`): the installed
-    /// mod's index in `mods.installed`.
-    ModSettings(usize),
     /// The AI Agent page's recording button: start or stop.
     ToggleRecording,
     /// The AI Agent page's export button.
@@ -4090,15 +4085,6 @@ impl OptionsUi {
                             crate::pvp::apply_preset(s);
                             events.push(Event::Changed);
                         }
-                        Act::ModSettings(i) => {
-                            events.push(Event::ButtonClick);
-                            if s.mods.installed.get(*i).is_some_and(|m| m.native.is_some()) {
-                                self.push(Page::NativeMod(*i));
-                                events.push(Event::NativeSettings(*i));
-                            } else {
-                                events.push(Event::ModSettings(*i));
-                            }
-                        }
                         #[cfg(target_os = "android")]
                         Act::TouchControls => events.push(Event::TouchControls),
                         Act::HudEditor => events.push(Event::HudEditor),
@@ -5210,15 +5196,6 @@ impl OptionsUi {
                         Act::PvpPreset => {
                             crate::pvp::apply_preset(s);
                             events.push(Event::Changed);
-                        }
-                        Act::ModSettings(i) => {
-                            events.push(Event::ButtonClick);
-                            if s.mods.installed.get(i).is_some_and(|m| m.native.is_some()) {
-                                self.push(Page::NativeMod(i));
-                                events.push(Event::NativeSettings(i));
-                            } else {
-                                events.push(Event::ModSettings(i));
-                            }
                         }
                         #[cfg(target_os = "android")]
                         Act::TouchControls => events.push(Event::TouchControls),
