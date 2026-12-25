@@ -333,6 +333,7 @@ impl Game<'_> {
     /// owner. False, and nothing changes, when the projectile refuses.
     pub(super) fn turn_projectile(&mut self, i: usize) -> bool {
         let look = self.interaction_direction();
+        let look = Vec3::new(look[0], look[1], look[2]);
         let (guest, owner_uuid) = (self.lan_acting, Some(self.acting_player_uuid()));
         self.creatures.projectiles.update(i, |p| {
             // AIM_DEFLECT sets velocity only. The next projectile tick turns

@@ -2457,6 +2457,11 @@ pub(super) struct DetachedMenu {
 }
 
 impl Remote {
+    /// The local player's current block-breaking progress, if a break targets a block.
+    pub(in crate::game) fn break_progress(&self) -> Option<f32> {
+        self.destroying.map(|(_, _, progress)| progress)
+    }
+
     pub(in crate::game) fn state_id_for(&self, container: i32) -> i32 {
         if container == 0 {
             self.inventory_state_id

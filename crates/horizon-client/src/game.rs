@@ -2851,7 +2851,7 @@ impl Game<'_> {
     pub(super) fn touch_mining_progress(&self) -> f32 {
         self.remote
             .as_ref()
-            .and_then(|r| r.destroying.map(|d| d.2))
+            .and_then(|r| r.break_progress())
             .or_else(|| self.mining.as_ref().map(|m| m.progress))
             .unwrap_or(0.0)
     }
@@ -9431,7 +9431,7 @@ impl Game<'_> {
             self.pad.touch.swimming = self.player.as_ref().is_some_and(|p| p.swimming);
             self.pad.touch.mounted = self.riding.is_some();
             self.pad.touch.shield_available = self.touch_shield_available();
-            self.pad.touch.sneaking = self.keys.contains(&KeyCode::ShiftLeft);
+            self.pad.touch.sneaking = self.keys.raw(&KeyCode::ShiftLeft);
             self.pad.touch.break_progress = self.touch_mining_progress();
         }
         let title = self.shows_panorama();
@@ -11656,9 +11656,10 @@ impl Game<'_> {
                     horizon_hooks::engine::published(self.is_published());
                     self.report_activity();
                     // A queued world request also runs on a frame with no ticks.
+                    let mut steps = 0;
                     if !exporting {
                         let target = self.tick_target_millis();
-                        let steps = self.clock.advance(elapsed, target);
+                        steps = self.clock.advance(elapsed, target);
                         self.drain_native_world_request()?;
                         self.client_tick_steps(steps, Some(event_loop))?;
                     } else {

@@ -88,7 +88,7 @@ impl DebugHost for Host<'_, '_> {
 
 impl Game<'_> {
     /// `DebugScreenOverlay.showLightmapTexture`.
-    fn lightmap_shown(&self) -> bool {
+    pub(in crate::game) fn lightmap_shown(&self) -> bool {
         self.debug_entries
             .enabled("lightmap_texture", self.debug, self.reduced_debug_info())
     }

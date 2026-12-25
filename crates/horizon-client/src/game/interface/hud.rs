@@ -443,7 +443,7 @@ impl Game<'_> {
                         attack,
                     };
                     draws.clear();
-                    hud_layout::hotbar_with_attack_side(wi, hi, &inputs, attack_left, &mut draws);
+                    hud_layout::hotbar_into_with_attack_side(wi, hi, &inputs, attack_left, &mut draws);
                     batch.stock_hotbar_origin =
                         Some(hud_layout::hotbar_origin(wi, hi).map(|v| v as f32));
                     hud_layout::paint_with_scratch(batch, &g.gui.atlas, &draws, &mut glyph_scratch);

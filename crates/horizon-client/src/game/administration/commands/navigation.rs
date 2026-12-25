@@ -73,7 +73,7 @@ impl Game<'_> {
         let location = d.argument(goto, "location", ArgType::Vec3 { center: false });
         d.executes(location, "goto");
         options(d, location, &[], "goto", true);
-        let xz = d.argument(goto, "xz", ArgType::Vec2);
+        let xz = d.argument(goto, "xz", ArgType::Vec2 { center: true });
         d.executes(xz, "goto.xz");
         options(d, xz, &[], "goto.xz", false);
         let y = d.argument(goto, "y", ArgType::Angle);
@@ -88,7 +88,7 @@ impl Game<'_> {
         }
         let gxyz = d.argument(goal, "location", ArgType::Vec3 { center: false });
         d.executes(gxyz, "goal.set");
-        let gxz = d.argument(goal, "xz", ArgType::Vec2);
+        let gxz = d.argument(goal, "xz", ArgType::Vec2 { center: true });
         d.executes(gxz, "goal.set");
         let gy = d.argument(goal, "y", ArgType::Angle);
         d.executes(gy, "goal.set");

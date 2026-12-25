@@ -2489,7 +2489,7 @@ impl Game<'_> {
             return;
         }
         let pointer = if virtual_mouse {
-            Some(self.cursor)
+            Some(self.cursor.input())
         } else {
             self.pad.menu.pos
         };

@@ -259,7 +259,7 @@ impl Game<'_> {
             .filter_map(|g| {
                 Some((
                     g.conn,
-                    super::super::ray_box(eye, dir, self.entity_reach, guest_bounds(g))?,
+                    super::ray_box(eye, dir, self.entity_interaction_range(), guest_bounds(g))?,
                 ))
             })
             .min_by(|a, b| a.1.total_cmp(&b.1))

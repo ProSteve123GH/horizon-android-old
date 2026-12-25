@@ -851,7 +851,7 @@ pub(super) fn hud(
         let text_x = ICON + 4.0;
         let w = lines
             .iter()
-            .map(|(t, _, talker)| game.native_text_width(t) + if *talker { 10.0 } else { 0.0 })
+            .map(|(t, _, talker)| game.native_text_width(batch, t) + if *talker { 10.0 } else { 0.0 })
             .fold(0.0, f32::max)
             + text_x
             + 2.0 * PAD;
@@ -886,10 +886,10 @@ pub(super) fn hud(
         let show_ptt = s.state == State::Connected && !s.voice_activation;
         let mute_lbl = if s.muted { "Unmute" } else { "Mute" };
         let ptt_lbl = if s.transmitting { "Talking" } else { "PTT" };
-        let w_menu = game.native_text_width("V") + 10.0;
-        let w_mute = game.native_text_width(mute_lbl) + 10.0;
+        let w_menu = game.native_text_width(batch, "V") + 10.0;
+        let w_mute = game.native_text_width(batch, mute_lbl) + 10.0;
         let w_ptt = if show_ptt {
-            game.native_text_width(ptt_lbl) + 10.0
+            game.native_text_width(batch, ptt_lbl) + 10.0
         } else {
             0.0
         };
@@ -901,7 +901,7 @@ pub(super) fn hud(
                               label: &str,
                               fg: u32| {
             game.native_fill(batch, rect, PANEL);
-            let tw = game.native_text_width(label);
+            let tw = game.native_text_width(batch, label);
             game.native_text(
                 batch,
                 label,

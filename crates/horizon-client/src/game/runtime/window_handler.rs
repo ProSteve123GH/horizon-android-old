@@ -510,7 +510,8 @@ impl Game<'_> {
                 self.pad.in_use = true;
                 let size = self.window.as_ref().unwrap().inner_size();
                 if touch.phase == TouchPhase::Started {
-                    let batch = HudBatch::new([size.width, size.height]);
+                    let batch =
+                        HudBatch::new([size.width, size.height], self.settings.gui_scale_inputs());
                     let point = [
                         touch.location.x as f32 / batch.scale,
                         touch.location.y as f32 / batch.scale,
@@ -614,8 +615,8 @@ impl Game<'_> {
                     let b = self.gui_scale();
                     if let Some(b) = b {
                         let p = [
-                            touch.location.x as f32 / b.scale,
-                            touch.location.y as f32 / b.scale,
+                            touch.location.x as f32 / b as f32,
+                            touch.location.y as f32 / b as f32,
                         ];
                         if crate::platform::field_at(p) {
                             self.android_show_keyboard();

@@ -679,6 +679,15 @@ impl PendingUploads {
         self.index.contains_key(key)
     }
 
+    /// Bytes of vertex data in the queued section meshes.
+    pub fn bytes(&self) -> u64 {
+        self.index
+            .values()
+            .filter_map(|&slot| self.slots.get(slot))
+            .map(upload_mesh_bytes)
+            .sum()
+    }
+
     /// Discard all queued meshes and reset cached priority state.
     pub fn clear(&mut self) {
         self.index.clear();

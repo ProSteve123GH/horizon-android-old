@@ -142,7 +142,7 @@ impl Game<'_> {
         let mut batch = if (self.server_packs.prompt.is_some() || self.dialog_open())
             && self.player.is_none()
         {
-            HudBatch::new(size)
+            HudBatch::new(size, self.settings.gui_scale_inputs())
         } else {
             self.hud_layers(size)
         };
@@ -217,14 +217,22 @@ impl Game<'_> {
         );
         draws.push(GuiDraw::Push(vec![PoseOp::Scale(scale, scale)]));
         draws.extend(charts);
-        if self.debug_charts.lightmap
+        if self.lightmap_shown()
             && let Some(r) = &self.renderer
         {
-            draws.extend(horizon_client::debug_chart::lightmap(
-                &r.lightmap_pixels,
-                width,
-                height,
+            let x = width - 64 - 2;
+            let y = height - 64 - 2;
+            draws.push(hud_layout::fill(
+                x - 1,
+                y - 1,
+                x + 64 + 1,
+                y + 64 + 1,
+                0xFF00_0000,
             ));
+            let widget = horizon_client::debug_widgets::lightmap(&r.lightmap_pixels);
+            draws.push(GuiDraw::Push(vec![PoseOp::Translate(x as f32, y as f32)]));
+            draws.extend(widget.draws);
+            draws.push(GuiDraw::Pop);
         }
         draws.push(GuiDraw::Pop);
         hud_layout::paint(batch, atlas, &draws);
@@ -235,7 +243,11 @@ impl Game<'_> {
         let wants = |m: ModuleId| config.wants(m);
         let mut s = Snapshot {
             // `LocalPlayer.isReducedDebugInfo`: the server's rule or the option.
-            reduced: self.settings.reduced_debug_info || self.ui.rules.bool("reduced_debug_info"),
+            reduced: self.settings.reduced_debug_info
+                || self
+                    .ui
+                    .rules
+                    .bool_at(horizon_client::gamerules::vanilla::REDUCED_DEBUG_INFO),
             version: format!("{VERSION_NAME} ({VERSION_NAME}/horizon)"),
             dimension: self.dim.id().to_owned(),
             forced_chunks: self.streaming.forced.len(),

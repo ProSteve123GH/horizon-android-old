@@ -238,7 +238,11 @@ impl Game<'_> {
             && self.sign_edit.is_none()
             && self.book.is_none()
     }
-    pub(super) fn native_give(&mut self, item: &str, count: u32) -> Result<(), String> {
+    pub(super) fn native_give(
+        &mut self,
+        item: &str,
+        count: u32,
+    ) -> std::result::Result<(), String> {
         self.recipe_give(item, count)
     }
     pub(super) fn native_known_recipes(&mut self) -> std::sync::Arc<[i32]> {
@@ -247,7 +251,11 @@ impl Game<'_> {
         }
         self.known_displays()
     }
-    pub(super) fn native_place_recipe(&mut self, book_id: i32, all: bool) -> Result<(), String> {
+    pub(super) fn native_place_recipe(
+        &mut self,
+        book_id: i32,
+        all: bool,
+    ) -> std::result::Result<(), String> {
         self.recipe_place(book_id, all)
     }
     pub(super) fn native_panel_items(

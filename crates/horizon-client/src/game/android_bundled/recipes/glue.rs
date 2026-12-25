@@ -7,7 +7,7 @@
 use crate::game::Game;
 use crate::game::native_hooks::{
     NativeItem, NativePanelEvent, NativeRecipe, NativeRecipeKind, NativeRecipeLayout,
-    NativeRecipeStack, NativeRecipeView, NativeStack,
+    NativeRecipeResult, NativeRecipeStack, NativeRecipeView, NativeStack,
 };
 use crate::game::official_recipes as m;
 
@@ -63,9 +63,21 @@ fn native(s: &m::Stack) -> NativeStack {
     }
 }
 
-fn stack(s: &NativeStack) -> m::Stack {
+/// A viewer stack as the native mod API names it: by resolved item key.
+fn mod_stack(s: &m::Stack) -> Option<mod_api::Stack> {
+    Some(mod_api::Stack {
+        item: mod_api::__private::item_key(&s.item)?,
+        count: s.count,
+        components: s.components.clone(),
+    })
+}
+
+/// A native mod API stack as the viewer names it: by item id.
+fn stack(s: &mod_api::Stack) -> m::Stack {
     m::Stack {
-        item: s.item.clone(),
+        item: mod_api::__private::item_key_id(s.item)
+            .unwrap_or("minecraft:air")
+            .to_owned(),
         count: s.count,
         components: s.components.clone(),
     }
@@ -85,9 +97,22 @@ fn view(v: &m::View) -> NativeRecipeView {
         slots: v
             .slots
             .iter()
-            .map(|s| s.iter().map(native).collect())
+            .map(|s| s.iter().filter_map(mod_stack).collect())
             .collect(),
-        results: v.results.iter().map(native).collect(),
+        results: v
+            .results
+            .iter()
+            .filter_map(|s| {
+                Some(NativeRecipeResult {
+                    stacks: vec![mod_stack(s)?],
+                    chance: None,
+                })
+            })
+            .collect(),
+        fluid_inputs: Vec::new(),
+        fluid_outputs: Vec::new(),
+        extra_inputs: Vec::new(),
+        extra_outputs: Vec::new(),
         note: v.note.clone(),
         action: v.action,
     }
@@ -143,10 +168,15 @@ pub(super) fn event(game: &mut Game<'_>, event: &NativePanelEvent) {
         }
         NativePanelEvent::SlotClicked {
             stack: s, right, ..
-        } => m::Event::SlotClicked {
-            stack: stack(s),
-            right: *right,
-        },
+        } => {
+            let Some(s) = s else {
+                return;
+            };
+            m::Event::SlotClicked {
+                stack: stack(s),
+                right: *right,
+            }
+        }
         NativePanelEvent::Tab(i) => m::Event::Tab(*i as usize),
         NativePanelEvent::Action(i) => m::Event::Action(*i as usize),
         NativePanelEvent::Back => m::Event::Back,
@@ -181,7 +211,7 @@ fn apply(game: &mut Game<'_>, out: m::Out) {
         } => game.native_panel_recipes(
             m::ID,
             &title,
-            tabs.iter().map(native).collect(),
+            tabs.iter().filter_map(mod_stack).collect(),
             tab as u32,
             views.iter().map(view).collect(),
         ),

@@ -177,8 +177,10 @@ impl StartupMenu {
         horizon_client::lang::set(self.load_language(&settings.language));
         self.root = root;
         #[cfg(target_os = "android")]
-        if self.audio.is_none() {
-            self.audio = Some(horizon_client::audio::Audio::new(&self.root));
+        if self.audio.is_none()
+            && let Some(source) = &self.source
+        {
+            self.audio = Some(horizon_client::audio::Audio::new(source));
         }
         if self.title.is_none() {
             let mut title = Title::new(
@@ -320,9 +322,12 @@ impl StartupMenu {
 
     #[cfg(target_os = "android")]
     fn click_sound(&mut self, volumes: [f32; 11]) {
+        let source = self.source.clone().unwrap_or_else(|| {
+            horizon_assets::resource_source::ResourceSource::directory(self.root.clone())
+        });
         let audio = self
             .audio
-            .get_or_insert_with(|| horizon_client::audio::Audio::new(&self.root));
+            .get_or_insert_with(|| horizon_client::audio::Audio::new(&source));
         audio.master = volumes[0];
         let mut volumes = volumes;
         volumes[0] = 1.0;
@@ -907,7 +912,7 @@ impl Loading {
                 }
                 // Mods' settings pages open only in a running game.
                 // The HUD editor needs a world: its button is inactive here.
-                Event::NativeSettings(_) | Event::NativeSetting(..) | Event::HudEditor => {}
+                Event::ModSettings(_) | Event::NativeSettings(_) | Event::NativeSetting(..) | Event::HudEditor => {}
                 // The startup menu runs before the game opens a control socket,
                 // and before its sound engine (no clicks, no volume previews,
                 // and no music tracks to list or play).
@@ -1050,8 +1055,14 @@ impl Loading {
         use horizon_client::osk::Output;
         if let Some(notice) = crate::documents::poll() {
             if notice.changed {
-                self.menu.options.pack_infos =
-                    packs::pack_infos(&self.options.as_ref().unwrap().resources, &[]);
+                let additional = self.options.as_ref().map_or_else(Vec::new, |options| {
+                    super::pack_finders::discover(mod_api::PackType::ClientResources, &options.mods)
+                });
+                self.menu.options.pack_infos = packs::pack_infos(
+                    &self.options.as_ref().unwrap().resources,
+                    &[],
+                    &additional,
+                );
                 self.menu.options.pack_screen = None;
                 self.settings.shader_packs =
                     horizon_client::shader_pack_list::scan(&Game::shader_packs_dir());
@@ -1143,7 +1154,7 @@ impl Loading {
                 self.menu.keyboard_focus = Some(targets[i]);
             }
             if let Some(t) = self.menu.keyboard_focus {
-                let scale = HudBatch::new(self.menu_size()).scale;
+                let scale = HudBatch::new(self.menu_size(), self.settings.gui_scale_inputs()).scale;
                 self.menu_event(
                     events,
                     WindowEvent::CursorMoved {
@@ -1533,7 +1544,7 @@ impl Loading {
             self.menu.keyboard_focus = None;
             use horizon_client::touch_ui::{Action, Gesture};
             use winit::event::TouchPhase;
-            let b = HudBatch::new(self.menu_size());
+            let b = HudBatch::new(self.menu_size(), self.settings.gui_scale_inputs());
             let p = [
                 touch.location.x as f32 / b.scale,
                 touch.location.y as f32 / b.scale,
@@ -1609,7 +1620,7 @@ impl Loading {
                     touch.id,
                     p,
                     touch.phase,
-                    [self.menu.cursor.0, self.menu.cursor.1],
+                    [self.menu.cursor.input().0, self.menu.cursor.input().1],
                     [b.width, b.height],
                     self.settings.touch.virtual_mouse_sensitivity,
                     !self.menu.touch.mouse_held(),
@@ -2013,7 +2024,7 @@ impl Loading {
                 .copied()
         {
             self.menu.keyboard_focus = Some(t);
-            self.menu.cursor = t.center();
+            self.menu.cursor = t.center().into();
         }
         #[cfg(target_os = "android")]
         if self.menu.controls.editor.is_some() {
@@ -2147,7 +2158,7 @@ impl Loading {
         {
             self.menu.touch.draw(batch, &gui.atlas, true);
             if self.menu.touch.virtual_mouse {
-                horizon_client::touch_ui::draw_pointer(batch, &gui.atlas, self.menu.cursor);
+                horizon_client::touch_ui::draw_pointer(batch, &gui.atlas, self.menu.cursor.input());
             }
         }
         self.menu

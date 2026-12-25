@@ -88,10 +88,10 @@ impl Game<'_> {
         if *device_id == DeviceId::dummy() {
             return false;
         }
-        let Some(batch) = self.gui_scale() else {
+        let Some(batch) = self.pointer_metrics() else {
             return false;
         };
-        let point = [self.cursor.0, self.cursor.1];
+        let point = [self.cursor.input().0, self.cursor.input().1];
         let normalized = [point[0] / batch.width, point[1] / batch.height];
         let utility = self
             .pad
@@ -304,7 +304,7 @@ impl Game<'_> {
             return Ok(true);
         }
         let size = self.window.as_ref().unwrap().inner_size();
-        let b = HudBatch::new([size.width, size.height]);
+        let b = HudBatch::new([size.width, size.height], self.settings.gui_scale_inputs());
         let p = [t.location.x as f32 / b.scale, t.location.y as f32 / b.scale];
         if let Some(action) = self
             .pad
@@ -413,7 +413,7 @@ impl Game<'_> {
     pub(super) fn android_show_keyboard(&mut self) {
         // The in-world keyboard button needs a real editor to receive text.
         if !self.pad_in_menu() {
-            self.open_chat("", false);
+            self.begin_chat_screen("", false);
         }
         let initial = if self.dialog_open() {
             self.dialog_edit_value()
@@ -536,7 +536,7 @@ impl Game<'_> {
             "underwater":self.ambience.was_underwater(),"mobs":self.mobs.len(),
             "particles":self.particles.len(),"chunks":self.world.chunks.len(),
             "dirty_light":self.world.dirty_light.len(),"pending_uploads":self.pending_uploads.len(),
-            "pending_mesh_bytes":self.pending_uploads.iter().map(|(_,m)|(m.solid.len()+m.translucent.len()) as u64*std::mem::size_of::<horizon_client::mesher::TerrainVertex>() as u64).sum::<u64>(),
+            "pending_mesh_bytes":self.pending_uploads.bytes(),
             "remote_backlog":self.remote_backlog(),
             "streaming":self.streaming.stages().into_iter().collect::<std::collections::BTreeMap<_,_>>()})
     }
@@ -601,7 +601,7 @@ impl Game<'_> {
             self.android_virtual_touch(t, events, id);
             return;
         }
-        let Some(b) = self.gui_scale() else {
+        let Some(b) = self.pointer_metrics() else {
             return;
         };
         let p = [t.location.x as f32 / b.scale, t.location.y as f32 / b.scale];
@@ -684,14 +684,14 @@ impl Game<'_> {
         events: &dyn super::event_loop::EventLoopCtl,
         id: WindowId,
     ) {
-        let Some(b) = self.gui_scale() else {
+        let Some(b) = self.pointer_metrics() else {
             return;
         };
         let position = self.pad.touch_ui.relative_touch(
             t.id,
             [t.location.x as f32 / b.scale, t.location.y as f32 / b.scale],
             t.phase,
-            [self.cursor.0, self.cursor.1],
+            [self.cursor.input().0, self.cursor.input().1],
             [b.width, b.height],
             self.settings.touch.virtual_mouse_sensitivity,
             !self.pad.touch_ui.mouse_held(),

@@ -201,19 +201,20 @@ impl Game<'_> {
             screen: self.screen != super::Screen::Playing,
             tick: self.ticks,
         };
-        let facts = self.res.facts();
-        let world = &self.world;
-        let mut query = nav::player_cell_query(
-            |cx, cz| world.chunks.contains_key(&(cx, cz)),
-            |n| {
-                let state = world.block(n[0], n[1], n[2]);
-                nav::cell_of(facts, state)
-            },
-        );
-        let keys = self
-            .player_navigator
-            .as_mut()
-            .and_then(|n| n.tick(view, &mut query));
+        let keys = {
+            let facts = self.res.facts();
+            let world = &self.world;
+            let mut query = nav::player_cell_query(
+                |cx, cz| world.chunks.contains_key(&(cx, cz)),
+                |n| {
+                    let state = world.block(n[0], n[1], n[2]);
+                    nav::cell_of(facts, state)
+                },
+            );
+            self.player_navigator
+                .as_mut()
+                .and_then(|n| n.tick(view, &mut query))
+        };
         let Some(keys) = keys else {
             let result = self.player_navigator.as_ref().and_then(|n| n.result());
             self.end_navigation(result);
