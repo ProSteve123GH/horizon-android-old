@@ -21,17 +21,19 @@ impl Game<'_> {
         {
             self.native_player_command(uuid, &name, command, &mut canceled, &mut replies);
         }
-        let Some(host) = self.lan.as_ref() else {
-            return false;
-        };
-        for line in replies {
-            host.hub.send_to(
-                conn,
-                &C::SystemChat(play::SystemChat {
-                    content: horizon_client::lan::data::component_nbt(&line.component()),
-                    overlay: false,
-                }),
-            );
+        {
+            let Some(host) = self.lan.as_ref() else {
+                return false;
+            };
+            for line in replies {
+                host.hub.send_to(
+                    conn,
+                    &C::SystemChat(play::SystemChat {
+                        content: horizon_client::lan::data::component_nbt(&line.component()),
+                        overlay: false,
+                    }),
+                );
+            }
         }
         if canceled {
             return false;
@@ -40,7 +42,9 @@ impl Game<'_> {
             return true;
         }
         // A server mod's command, for every player whatever their level.
-        if self.guest_server_mod_command(host, conn, command.trim_start_matches('/')) {
+        if let Some(host) = self.lan.as_ref()
+            && self.guest_server_mod_command(host, conn, command.trim_start_matches('/'))
+        {
             return true;
         }
         // ListPlayersCommand needs no permission and lists every player. A mod that took `list`
