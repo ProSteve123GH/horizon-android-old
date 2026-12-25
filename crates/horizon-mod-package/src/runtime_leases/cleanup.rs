@@ -3,6 +3,8 @@ use super::*;
 
 /// Exclusive namespace ownership, acquired without creating or upgrading a gate.
 pub struct Cleanup {
+    /// Held alive for the lifetime of this guard; not read directly.
+    #[allow(dead_code)]
     pub(crate) data: Dir,
     _gate: Locked,
 }
