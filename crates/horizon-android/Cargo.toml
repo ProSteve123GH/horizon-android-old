@@ -94,6 +94,22 @@ zip = { version = "9.1.3", default-features = false, features = ["deflate"] }
 # Controllers (evdev + libudev on Linux, IOKit on macOS, Windows.Gaming.Input); the `controllers` feature.
 # The DualSense's rumble, adaptive triggers and lights over HID (gilrs only reads it).
 # HTTPS to the Minecraft services (online-mode session join).
+horizon-guest-stack = { path = "../horizon-guest-stack" }
+horizon-mod-runtime = { path = "../horizon-mod-runtime" }
+horizon-engine-slots = { path = "../horizon-engine-slots" }
+horizon-mod-api-macros = { path = "../horizon-mod-api-macros" }
+horizon-client-lib = { path = "../horizon-client-lib", default-features = false }
+horizon-gameplay = { path = "../horizon-gameplay" }
+horizon-client-gameplay = { path = "../horizon-client-gameplay" }
+horizon-command = { path = "../horizon-command" }
+horizon-java-properties = { path = "../horizon-java-properties" }
+horizon-mod-package = { path = "../horizon-mod-package", default-features = false, features = ["index", "junction", "runtime-process"] }
+crc32fast = "1"
+unicode-bidi = "0.3.18"
+tungstenite = { version = "0.30", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
+fs4 = { version = "1.1.0", default-features = false, features = ["sync"] }
+cap-std = "3"
+cap-fs-ext = "3"
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", default-features = false, features = ["std", "time", "fs"] }
@@ -108,6 +124,18 @@ mods = ["horizon-client/mods", "horizon-mods/runtime"]
 # to the cdylib build instead of reporting an unexpected `cfg` condition value.
 friends = []
 horizon-extras = []
+# Feature names the shared gameplay source checks with `cfg(feature = ...)`;
+# declared here so the cdylib build knows them, kept off as upstream's Android
+# build does (the existing friends/horizon-extras comment pattern).
+upstream-parallel-mobs = []
+state-digest = []
+system-allocator = []
+mob-tick-bench = []
+commands-bench = []
+structures-reach-bench = []
+alloc-count = []
+alloc-census = []
+tracker-send-bench = []
 
 [lints]
 workspace = true

@@ -194,6 +194,7 @@ impl Options {
             std::env::var_os("HORIZON_HOME").as_deref(),
         )
         .map_err(|e| launch_api::UsageError(e.to_string()))?;
+        crate::entry::runtime_environment::capture(&launch);
         let Some(options) = Self::from_launch(launch)? else {
             return Ok(None);
         };

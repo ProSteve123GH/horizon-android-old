@@ -1,8 +1,8 @@
 //! Startup shared by the gameplay library and its executable.
 use crate::{crash, game, logging};
 use horizon_mod_package::selection::{Argument, LaunchArguments};
-pub(crate) mod dedicated_arguments;
-pub(crate) mod runtime_environment;
+pub mod dedicated_arguments;
+pub mod runtime_environment;
 
 /// Validated startup state. No native hooks or workers may run before prepare returns.
 pub struct Startup {
@@ -86,12 +86,12 @@ pub fn package_inventory(
 ) -> Vec<mod_api::PackageInfo> {
     game::api_values::package_inventory(native.packages(), content, order)
 }
-pub(crate) fn code_startup_refused(id: &str) -> bool {
+pub fn code_startup_refused(id: &str) -> bool {
     CODE_RUNTIME
         .get()
         .is_some_and(|runtime| (runtime.startup_refused)(id))
 }
-pub(crate) fn code_refusal(id: &str) -> Option<String> {
+pub fn code_refusal(id: &str) -> Option<String> {
     CODE_RUNTIME.get().and_then(|runtime| (runtime.refusal)(id))
 }
 

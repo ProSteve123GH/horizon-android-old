@@ -28,13 +28,12 @@ fn snapshot(launch: &LaunchArguments, enabled: Option<&str>) -> RuntimeEnvironme
     )
 }
 
-pub(crate) fn capture(launch: &LaunchArguments) {
-    ENVIRONMENT
-        .set(snapshot(
-            launch,
-            std::env::var("HORIZON_GAME_TESTS").ok().as_deref(),
-        ))
-        .expect("process runtime environment captured once");
+/// Capture the process's physical facts once; a later call (a second launch in the same Android process) keeps the first snapshot.
+pub fn capture(launch: &LaunchArguments) {
+    let _ = ENVIRONMENT.set(snapshot(
+        launch,
+        std::env::var("HORIZON_GAME_TESTS").ok().as_deref(),
+    ));
 }
 
 pub(crate) fn get() -> &'static RuntimeEnvironment {
