@@ -1,5 +1,5 @@
 {
-  "upstream": "https://github.com/ludovic111/horizon",
+  "upstream": "https://github.com/horizon-rust/horizon",
   "fork": "https://github.com/Vasysik/horizon-android",
   "android_fork": "https://github.com/ProSteve123GH/horizon-android",
   "android_fork_branch": "dev/android-compose-import",
@@ -10,20 +10,20 @@
     "status": "Merged into the fork as a normal merge commit; the upstream PR was still open when reviewed.",
     "notes": "Compose launcher, JNI bridge and :game process split merged on top of the Android 0.7.7 baseline. Later account, wardrobe and input fixes were preserved. The fork adds Minecraft installation import/repair and an artifact-only dev workflow."
   },
-  "base_commit": "d65282fb0f0fd7ba57876aef87dc4c6c2b5fa04b",
+  "base_commit": "9f42064c11efe7ef3e5ed2baad7ddc2a3b36eea0",
   "base_selection": "Best matching first-parent revision; 309 revisions compared",
   "matching_source_files": 3106,
   "compared_source_files": 3147,
   "modified_existing_files": 41,
-  "branch": "android",
-  "merged_upstream_commit": "9f42064c11efe7ef3e5ed2baad7ddc2a3b36eea0",
-  "merged_upstream_commits": 8887,
-  "last_reviewed_date": "2026-11-17",
+  "branch": "dev/26.4.1",
+  "merged_upstream_commit": "96b2b56dab85cd163bf973555081796f803b7526",
+  "merged_upstream_commits": 25334,
+  "last_reviewed_date": "2026-12-25",
   "last_update_commits": 1846,
-  "latest_fetched_commit": "549d6b9cd53e4ea0c9eb388f4e99fad8175deda1",
-  "review": "Integrated the published 2026-11-01 nightly, not the moving main branch. Reconciled 26 conflict files across rendering, EventLoopCtl/splitscreen wrappers, keyboard focus, native content hooks, sandboxed hmod runtime and account session recovery. Preserved Android system DNS, IME/import-picker SAF, launcher-selected graphics, lifecycle return, optional worker/cache limits and fixed opt-in mod bundle; the Horizon DocumentsProvider was later removed in favour of the in-app Game files browser. GLES terrain packs all current varying fields and lowers colored-light nested arrays without changing uniform bytes; Vulkan now additionally adapts the reviewed opaque/cutout terrain optimization, with ordering guards and shader/LOD/culling fallbacks; the merged upstream baseline is unchanged. Kept deployment workflows disabled. ARM64 Clippy, optimized ARM64/ARMv7 builds and targeted input/content/account/GPU tests passed. Tablet Vulkan Compatibility world, inventory, Home/resume, launcher return and provider root were exercised. Final F-03L GLES retest is recorded in docs/android-0.7.7-testing.md; other ABIs and final release APKs still need validation. No blanket resolution of low-end crashes or performance reports is claimed.",
-  "pending_review_commits": 3680,
-  "selected_upstream_release": "nightly-source/2026-11-13-9f42064",
+  "latest_fetched_commit": "96b2b56dab85cd163bf973555081796f803b7526",
+  "review": "Engine update to Minecraft 26.4.1 on branch dev/26.4.1: merged upstream horizon-rust/horizon main at 96b2b56dab85cd163bf973555081796f803b7526 into fork base 87183fd8edad106a7fc0b51728c4a69f8990cc16 in merge commit ce5d371d899f5afc5f1a3b61e59229f68ad075dc, starting from merge base 9f42064c11efe7ef3e5ed2baad7ddc2a3b36eea0. That is 25334 upstream commits and 421 fork commits, 14643 changed files and 473 conflicts resolved; 16 post-merge commits followed to verified head 4056ffb2a615a6559a9854f74c2a63780dbb6f48. The 26.4.1 engine and workspace were taken and the fork's Android patches carried onto upstream's reorganized modules; fork-only crates were re-added and launcher/ stays removed and excluded. Packaging launcher-logic was restored from 87183fd8ed to avoid a desktop-only dependency closure, horizon-android/build.rs now generates game_modules.rs and the native mod API client files, the old WebAssembly horizon-mods gameplay runtime integration was dropped while crates/horizon-mods is kept for catalog/registry code, and shared-source API/feature adaptations were applied. tools/check_android_release.py aws_key matching was tightened for unicode_names2 2.0.0, with regression tests. Local Python checks passed (37 test_android*.py tests, check_public_tree.py); the container has no Rust toolchain and a 2.4 GiB memory limit prevents compiling horizon-client locally, so CI was the compile oracle. CI passed on 4056ffb2a6: Android source checks run 51751155585 and Horizon Android dev APK run 51751151528 (release asset Horizon-Android-dev-arm64-v8a.apk, sha256 db879f2fe6859b40073aa7af1abff80437e7f2cf661d09fa20addc04f76bc8c4, release dev-latest). The 26.4.1 APK has not been tested on a device or emulator, is not yet merged into android, and dev/android-launcher-overhaul stays paused/unmerged.",
+  "pending_review_commits": 0,
+  "selected_upstream_release": "horizon-rust/horizon main @ 96b2b56dab (Minecraft 26.4.1)",
   "reviewed_render_optimizations": [
     "aa4622805",
     "de59ab97c568168d14718a1b27880cead8134997"
@@ -83,5 +83,72 @@
       "Bedrock controls JSON import is detected with an explicit error, not converted.",
       "Upstream deployment workflows remain disabled; only the Android dev/source workflows are active."
     ]
+  },
+  "engine_update_26_4_1": {
+    "branch": "dev/26.4.1",
+    "upstream": "https://github.com/horizon-rust/horizon",
+    "upstream_branch": "main",
+    "merged_upstream_commit": "96b2b56dab85cd163bf973555081796f803b7526",
+    "merge_base": "9f42064c11efe7ef3e5ed2baad7ddc2a3b36eea0",
+    "fork_base_commit": "87183fd8edad106a7fc0b51728c4a69f8990cc16",
+    "merge_commit": "ce5d371d899f5afc5f1a3b61e59229f68ad075dc",
+    "merge_parents": [
+      "87183fd8edad106a7fc0b51728c4a69f8990cc16",
+      "96b2b56dab85cd163bf973555081796f803b7526"
+    ],
+    "upstream_commits": 25334,
+    "fork_commits": 421,
+    "changed_files": 14643,
+    "conflicts_resolved": 473,
+    "post_merge_commits": 16,
+    "verified_head": "4056ffb2a615a6559a9854f74c2a63780dbb6f48",
+    "status": "Merged on dev/26.4.1 and verified by CI; not yet merged into android. dev/android-launcher-overhaul stays paused/unmerged.",
+    "conflict_resolution": "Took the upstream 26.4.1 engine and workspace; carried the fork's Android patches onto upstream's reorganized modules; re-added fork-only crates to the workspace; kept launcher/ removed and excluded. Restored the fork's packaging/android/test-support/launcher-logic/src from pre-merge 87183fd8ed (the merged upstream launcher logic pulled in a desktop-only dependency closure: dist, jars, game_shader_api, wasm SDK records, rustls-native-certs, reqwest, horizon-release-sign); the one engine API drift (horizon_port_pack::net::redacted) was replaced with a local helper. crates/horizon-android/build.rs now generates game_modules.rs (via horizon_game_discovery::declarations) and the native mod API client files (via horizon_mod_api_gen::generate(..., Target::Client)) into its own OUT_DIR, mirroring crates/horizon-client/build.rs, with horizon-game-discovery and horizon-mod-api-gen added as build-dependencies. crates/horizon-android/Cargo.toml gained the gameplay dependencies the shared source compiles against (horizon-gameplay, horizon-mod-package with features [\"index\",\"junction\",\"runtime-process\"], horizon-mod-runtime, horizon-client-gameplay, horizon-guest-stack, horizon-engine-slots, horizon-client-lib, horizon-command, horizon-java-properties, horizon-mod-api-macros, tungstenite, fs4, cap-std, cap-fs-ext, crc32fast, unicode-bidi) and empty feature names used by cfg(feature = ...) in the shared source (upstream-parallel-mobs, state-digest, system-allocator, mob-tick-bench, commands-bench, structures-reach-bench, alloc-count, alloc-census, tracker-send-bench). crates/horizon-client/src/game/mods/mod.rs (from upstream) replaced the old fork game/mods.rs; entry internals (dedicated_arguments, runtime_environment, code_startup_refused, code_refusal) were made public for the cdylib, and runtime_environment::capture became idempotent and is called from the Android Options::read_arguments launch path. Shared-source API adaptations: HudBatch::new(window, GuiScale), GuiPointer struct (.input()), HeldKeys::raw, Remote::break_progress(), PendingUploads::bytes(), hotbar_into_with_attack_side, ArgType::Vec2 { center: true }, debug_widgets::lightmap, Game::native_text_width(&HudBatch, &str), GameRules::bool_at(vanilla::REDUCED_DEBUG_INFO), Vec3 conversion in deflect, borrow scoping in player_navigation_glue, super::ray_box + entity_interaction_range() in lan_pvp, and Event::ModSettings dead variants removed after upstream's Mods screen rework.",
+    "preserved_removed": "Preserved: fork Android patches and Compose launcher; fork-only crates re-added; packaging/android/test-support/launcher-logic/src restored from 87183fd8ed; crates/horizon-mods kept for the Android catalog/registry code; deployment workflows stay disabled. Removed/excluded: launcher/ stays removed and excluded from the workspace; the old WebAssembly horizon-mods gameplay runtime integration was dropped (crates/horizon-client/src/game/server_mods.rs hooks are no-ops and upstream's mod runtime dispatches server events); dead Event::ModSettings variants removed after upstream's Mods screen rework.",
+    "warnings_and_audit": "The build now produces zero compiler warnings (fixed dead-code warnings in horizon-guest-stack (REQUIRED cfg-gated), horizon-mod-package (Cleanup.data allow), horizon-client android instances/shared_storage, unused re-exports in game.rs/api_values.rs/dedicated/mod.rs, unused bytes in android/backup.rs). tools/check_android_release.py aws_key pattern was tightened from AKIA[A-Z0-9]{16} to (?<![A-Za-z0-9])AKIA[A-Z0-9]{16}(?![A-Za-z0-9]) because unicode_names2 2.0.0 (new horizon-core dependency used by character_names.rs) embeds a concatenated Unicode character-name phrasebook that matched the old pattern at offset 31733208 of lib/arm64-v8a/libhorizon_android.so; two regression tests were added in tests/test_android_release_audit.py. tools/test_android_content.py now points at crates/horizon-assets/src/zip.rs with a resource_source::metadata_fingerprint shim; tools/test_android_servers.py imports nbt from horizon_platform::world::nbt; .github/workflows/android-source.yml and packaging/android/source-checks.yml source job timeout-minutes changed from 15 to 30 (the post-job 4.3 GB cache save hit the 15-minute limit after all 18 steps passed).",
+    "checks": {
+      "local": [
+        "python3 -m unittest discover -s tests -p 'test_android_release_audit.py' -> 10 tests OK",
+        "python3 -m unittest discover -s tests -p 'test_android*.py' -> 37 tests OK",
+        "python3 tools/check_public_tree.py -> Public tree check passed.",
+        "Local cargo check -p horizon-client --lib was not possible: no Rust toolchain in the container, and the 2.4 GiB cgroup memory limit kills rustc (maxrss 2392084 KB); CI was the compile oracle.",
+        "Not done: no on-device/emulator testing of the 26.4.1 APK."
+      ],
+      "ci_source": {
+        "workflow": "Android source checks",
+        "run_id": 51751155585,
+        "url": "https://github.com/ProSteve123GH/horizon-android-old/actions/runs/51751155585",
+        "conclusion": "success",
+        "updated_at": "2026-12-25T08:06:37Z",
+        "results": "All 18 android-source.yml harness steps pass, including the previously failing content, servers, appearance, instances, worlds, performance_presets, launcher_appearance, screenshots, shared_storage, touch_layouts, backup and unified_hmod scripts, plus git diff --check, check_public_tree.py --history, the test_android*.py unittest discovery and the workflow copy cmp check."
+      },
+      "ci_dev_apk": {
+        "workflow": "Horizon Android dev APK",
+        "run_id": 51751151528,
+        "url": "https://github.com/ProSteve123GH/horizon-android-old/actions/runs/51751151528",
+        "conclusion": "success",
+        "updated_at": "2026-12-25T08:52:18Z"
+      }
+    },
+    "apk": {
+      "artifact": "horizon-dev-224-arm64-v8a",
+      "artifact_created_at": "2026-12-25T08:51:54Z",
+      "artifact_bytes": 72686616,
+      "release_asset": "Horizon-Android-dev-arm64-v8a.apk",
+      "release": "dev-latest",
+      "bytes": 75172983,
+      "sha256": "db879f2fe6859b40073aa7af1abff80437e7f2cf661d09fa20addc04f76bc8c4",
+      "package": "dev.horizon.android.steve.dev",
+      "version_code": 1224,
+      "built_at": "2026-12-25T08:51:51+00:00",
+      "signing": "repository secret",
+      "abi": "arm64-v8a",
+      "profile": "release",
+      "experimental": true,
+      "commit": "4056ffb2a615a6559a9854f74c2a63780dbb6f48",
+      "branch": "dev/26.4.1"
+    },
+    "device_tested": false,
+    "merged_into_android": false
   }
 }
