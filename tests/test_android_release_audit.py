@@ -81,6 +81,19 @@ class ReleaseAuditTests(unittest.TestCase):
         self.assertEqual(report['findings'][0]['kind'], 'github_token')
         self.assertNotIn(token.decode(), str(report))
 
+    def test_aws_key_in_native_library_is_rejected_without_reporting_value(self):
+        key = b'AKIA' + b'ABCDEFGHIJKLMNOP'
+        report = self.inspect(extra={'lib/arm64-v8a/libtest.so': b'ELF\x00"' + key + b'"\x00'})
+        self.assertEqual(report['findings'][0]['kind'], 'aws_key')
+        self.assertNotIn(key.decode(), str(report))
+
+    def test_aws_key_inside_a_long_uppercase_run_is_not_flagged(self):
+        # The unicode_names2 2.0.0 phrasebook concatenates Unicode character names
+        # without separators; this mimics the false positive in libhorizon_android.so.
+        phrasebook = b'SARONCHRONONIS' + b'AKIA' + b'ABCDEFGHIJKLMNOP' + b'RSBOTHSCISSORS'
+        report = self.inspect(extra={'lib/arm64-v8a/libtest.so': b'ELF\x00' + phrasebook + b'\x00'})
+        self.assertEqual(report['findings'], [])
+
     def test_personal_build_path_and_private_key_are_rejected(self):
         key = b'-----BEGIN ' + b'PRIVATE KEY-----'
         report = self.inspect(extra={'lib/arm64-v8a/libtest.so': b'C:/Users/example/.cargo/source.rs\x00' + key})

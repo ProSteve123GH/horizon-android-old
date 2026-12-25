@@ -11,7 +11,6 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
-import sys
 import zipfile
 
 ASSETS = {'assets/engine-data.zip', 'assets/bedrock-controls.zip'}
@@ -34,7 +33,11 @@ PRIVATE_SUFFIXES = {'.keystore', '.jks', '.p12', '.pfx', '.log', '.hprof'}
 PATTERNS = {
     'private_key': re.compile(rb'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----'),
     'github_token': re.compile(rb'gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,}'),
-    'aws_key': re.compile(rb'AKIA[A-Z0-9]{16}'),
+    # AWS access key ids are 20 characters and stand alone as a token. The
+    # lookarounds keep a match from being taken out of a longer run of letters and
+    # digits, as happens inside the Unicode character-name phrasebook the
+    # `unicode_names2` crate embeds (libhorizon_android.so matched there).
+    'aws_key': re.compile(rb'(?<![A-Za-z0-9])AKIA[A-Z0-9]{16}(?![A-Za-z0-9])'),
     'jwt': re.compile(rb'eyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}'),
     'saved_token': re.compile(rb'"(?:access_token|refresh_token|minecraft_token)"\s*:\s*"[A-Za-z0-9._~+/-]{24,}"'),
     'personal_build_path': re.compile(rb'[A-Za-z]:[\\/]+Users[\\/]+[^\\/\x00\r\n ]+[\\/]'),
@@ -71,18 +74,8 @@ def inspect_payload(path, public=False):
                 findings.append({'path': full, 'kind': 'unexpected_asset'})
             data = archive.read(entry)
             for kind, pattern in PATTERNS.items():
-                matches = list(pattern.finditer(data))
-                if matches:
+                if pattern.search(data):
                     findings.append({'path': full, 'kind': kind})
-                if kind == 'aws_key':
-                    for match in matches:
-                        start, end = match.span()
-                        before = data[max(0, start - 160):start]
-                        after = data[end:end + 160]
-                        print(
-                            f'AKIA-CONTEXT {full} offset={start} before={before!r} after={after!r}',
-                            file=sys.stderr,
-                        )
             if name.lower().endswith('.zip'):
                 with zipfile.ZipFile(io.BytesIO(data)) as nested:
                     if public and name == 'assets/engine-data.zip':
