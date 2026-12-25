@@ -11,6 +11,7 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
+import sys
 import zipfile
 
 ASSETS = {'assets/engine-data.zip', 'assets/bedrock-controls.zip'}
@@ -70,8 +71,18 @@ def inspect_payload(path, public=False):
                 findings.append({'path': full, 'kind': 'unexpected_asset'})
             data = archive.read(entry)
             for kind, pattern in PATTERNS.items():
-                if pattern.search(data):
+                matches = list(pattern.finditer(data))
+                if matches:
                     findings.append({'path': full, 'kind': kind})
+                if kind == 'aws_key':
+                    for match in matches:
+                        start, end = match.span()
+                        before = data[max(0, start - 160):start]
+                        after = data[end:end + 160]
+                        print(
+                            f'AKIA-CONTEXT {full} offset={start} before={before!r} after={after!r}',
+                            file=sys.stderr,
+                        )
             if name.lower().endswith('.zip'):
                 with zipfile.ZipFile(io.BytesIO(data)) as nested:
                     if public and name == 'assets/engine-data.zip':
