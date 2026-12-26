@@ -135,7 +135,7 @@ fn read_with(path: &Path, sized: bool, lenient: bool) -> Option<World> {
         Some(Tag::String(s)) => Some(s.to_string_lossy()),
         _ => None,
     };
-    // 26.3 keeps hardcore with the difficulty; older saves at the top of Data.
+    // 26.4.1 keeps hardcore with the difficulty; older saves at the top of Data.
     let hardcore = number(field("difficulty_settings").and_then(|d| d.get("hardcore"))) != 0
         || number(field("hardcore")) != 0;
     let mode = match (hardcore, number(field("GameType"))) {

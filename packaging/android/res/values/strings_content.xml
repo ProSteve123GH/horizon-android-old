@@ -12,7 +12,7 @@
     <string name="play_status_not_installed">Not installed yet</string>
     <string name="play_installation_progress">Installation progress</string>
     <string name="play_cancel_import">Cancel import</string>
-    <string name="play_free_space">%1$s free space on this device. Download Minecraft 26.3 uses Mojang\'s official files.</string>
+    <string name="play_free_space">%1$s free space on this device. Download Minecraft 26.4.1 uses Mojang\'s official files.</string>
     <string name="play_installing_line">%1$s · %2$d%%</string>
     <plurals name="play_files_missing">
         <item quantity="one">%1$d source file was missing and downloaded automatically.</item>

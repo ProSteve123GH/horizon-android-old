@@ -1,6 +1,6 @@
-//! Reuse an existing Minecraft 26.3 installation instead of downloading it again.
+//! Reuse an existing Minecraft 26.4.1 installation instead of downloading it again.
 //!
-//! A source is either a normal launcher layout (`versions/26.3/26.3.json`,
+//! A source is either a normal launcher layout (`versions/26.4.1/26.4.1.json`,
 //! `assets/indexes/34.json`, `assets/objects/xx/<hash>`) or a ZIP of one. The
 //! importer verifies the same pins the official installer uses and fills the
 //! installer's existing download cache. It never writes the prepared
@@ -111,11 +111,17 @@ pub fn info(home: &Path) -> InstallationInfo {
     }
 }
 
-/// Deletes the prepared 26.3 resources and its reusable download cache.
+/// Deletes the prepared 26.4.1 resources and its reusable download cache.
 /// Saves, profiles, packs, mods and the APK's engine tables are untouched.
 pub fn remove(home: &Path) -> Result<()> {
     let versions = home.join(".local/horizon-client");
-    for name in ["26.3", "26.3.previous", "26.3.partial", "official.partial"] {
+    let version = horizon_core::VANILLA_VERSION;
+    for name in [
+        version.to_owned(),
+        format!("{version}.previous"),
+        format!("{version}.partial"),
+        "official.partial".to_owned(),
+    ] {
         remove_owned(&versions.join(name))?;
     }
     remove_owned(&crate::official_install::download_directory(home))?;
@@ -806,13 +812,13 @@ mod tests {
         }))
         .unwrap();
         let version = serde_json::to_vec(&serde_json::json!({
-            "id": "26.3",
+            "id": "26.4.1",
             "downloads": {"client": {"sha1": digest(&jar), "size": jar.len()}},
             "assetIndex": {"id": "34", "sha1": digest(&index), "size": index.len()}
         }))
         .unwrap();
         let pins = Pins {
-            version: "26.3".into(),
+            version: "26.4.1".into(),
             manifests: HashSet::from([digest(&version)]),
             client: digest(&jar),
             indexes: HashSet::from([digest(&index)]),
@@ -822,8 +828,8 @@ mod tests {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, bytes).unwrap();
         };
-        write("versions/26.3/26.3.json", &version);
-        write("versions/26.3/26.3.jar", &jar);
+        write("versions/26.4.1/26.4.1.json", &version);
+        write("versions/26.4.1/26.4.1.jar", &jar);
         write("assets/indexes/34.json", &index);
         write(&format!("assets/objects/{}/{}", &hash[..2], hash), object);
         Fixture {
@@ -905,7 +911,7 @@ mod tests {
         let cancel = AtomicBool::new(false);
         let mut source = DirectorySource::new(&fixture.root);
         import_inner(&mut source, &cache, &cancel, &fixture.pins, |_| {}).unwrap();
-        fs::remove_file(fixture.root.join("versions/26.3/26.3.jar")).unwrap();
+        fs::remove_file(fixture.root.join("versions/26.4.1/26.4.1.jar")).unwrap();
         fs::remove_file(object_path(&fixture.root)).unwrap();
         let report = import_inner(&mut source, &cache, &cancel, &fixture.pins, |_| {}).unwrap();
         assert_eq!(report.files_missing, 0);
@@ -919,7 +925,7 @@ mod tests {
         let cancel = AtomicBool::new(false);
         let mut source = DirectorySource::new(&fixture.root);
         import_inner(&mut source, &cache, &cancel, &fixture.pins, |_| {}).unwrap();
-        fs::write(fixture.root.join("versions/26.3/26.3.jar"), b"corrupt jar!").unwrap();
+        fs::write(fixture.root.join("versions/26.4.1/26.4.1.jar"), b"corrupt jar!").unwrap();
         let report = import_inner(&mut source, &cache, &cancel, &fixture.pins, |_| {}).unwrap();
         assert_eq!(report.files_reused, 3);
         assert_eq!(fs::read(cache.join("client.jar")).unwrap(), fixture.jar);
@@ -928,7 +934,7 @@ mod tests {
     #[test]
     fn a_corrupt_source_leaves_no_partial_file_in_an_empty_cache() {
         let fixture = fixture("corrupt-source");
-        fs::write(fixture.root.join("versions/26.3/26.3.jar"), b"corrupt jar!").unwrap();
+        fs::write(fixture.root.join("versions/26.4.1/26.4.1.jar"), b"corrupt jar!").unwrap();
         let cache = fixture.root.join("cache");
         let cancel = AtomicBool::new(false);
         let mut source = DirectorySource::new(&fixture.root);
@@ -961,10 +967,10 @@ mod tests {
         let options = zip::write::SimpleFileOptions::default();
         for (name, bytes) in [
             (
-                ".minecraft/versions/26.3/26.3.json",
-                fs::read(fixture.root.join("versions/26.3/26.3.json")).unwrap(),
+                ".minecraft/versions/26.4.1/26.4.1.json",
+                fs::read(fixture.root.join("versions/26.4.1/26.4.1.json")).unwrap(),
             ),
-            (".minecraft/versions/26.3/26.3.jar", fixture.jar.clone()),
+            (".minecraft/versions/26.4.1/26.4.1.jar", fixture.jar.clone()),
             (".minecraft/assets/indexes/34.json", fixture.index.clone()),
         ] {
             zip.start_file(name, options).unwrap();
@@ -1003,7 +1009,7 @@ mod tests {
     fn remove_deletes_only_minecraft_resources() {
         let fixture = fixture("remove");
         let home = fixture.root.join("home");
-        let prepared = home.join(".local/horizon-client/26.3");
+        let prepared = home.join(".local/horizon-client/26.4.1");
         fs::create_dir_all(&prepared).unwrap();
         fs::write(prepared.join("horizon-resources.json"), b"{}").unwrap();
         fs::create_dir_all(home.join("saves/world")).unwrap();
@@ -1028,8 +1034,8 @@ mod tests {
     #[test]
     fn zip_names_are_normalised_without_allowing_traversal() {
         assert_eq!(
-            normalize_zip_name("./.minecraft/versions/26.3/26.3.json").as_deref(),
-            Some(".minecraft/versions/26.3/26.3.json")
+            normalize_zip_name("./.minecraft/versions/26.4.1/26.4.1.json").as_deref(),
+            Some(".minecraft/versions/26.4.1/26.4.1.json")
         );
         assert_eq!(
             normalize_zip_name(".minecraft\\assets\\objects\\aa\\bb").as_deref(),
@@ -1061,10 +1067,10 @@ mod tests {
     fn a_failed_import_leaves_an_existing_installation_untouched() {
         let fixture = fixture("existing");
         let home = fixture.root.join("home");
-        let sentinel = home.join(".local/horizon-client/26.3/sentinel");
+        let sentinel = home.join(".local/horizon-client/26.4.1/sentinel");
         fs::create_dir_all(sentinel.parent().unwrap()).unwrap();
         fs::write(&sentinel, b"keep me").unwrap();
-        fs::remove_file(fixture.root.join("versions/26.3/26.3.json")).unwrap();
+        fs::remove_file(fixture.root.join("versions/26.4.1/26.4.1.json")).unwrap();
         let cache = fixture.root.join("cache");
         let cancel = AtomicBool::new(false);
         let mut source = DirectorySource::new(&fixture.root);

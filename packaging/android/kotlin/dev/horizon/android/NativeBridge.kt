@@ -29,9 +29,9 @@ object NativeBridge {
     /** Hands a picked document to the native-mod importer (.hmod with native code, or legacy .hnmod). */
     @JvmStatic external fun importNativeDocument(activity: Activity, uri: String?)
 
-    /** Reuses Minecraft 26.3 from a SAF folder tree. The Activity persists the URI grant. */
+    /** Reuses Minecraft 26.4.1 from a SAF folder tree. The Activity persists the URI grant. */
     @JvmStatic external fun importMinecraftFolder(uri: String?)
 
-    /** Reuses Minecraft 26.3 from a picked ZIP without writing a second copy. */
+    /** Reuses Minecraft 26.4.1 from a picked ZIP without writing a second copy. */
     @JvmStatic external fun importMinecraftZip(uri: String?)
 }

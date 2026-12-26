@@ -302,7 +302,7 @@ fn the_page_search_keeps_the_players_filters_but_not_their_version() {
         categories: vec!["optimization".into()],
         tags: Vec::new(),
         loader: Some("neoforge".into()),
-        game_version: Some("26.3".into()),
+        game_version: Some("26.4.1".into()),
         environment: Some(details::Environment::Client),
         sort: Some(details::Sort::Downloads),
         works_on: false,

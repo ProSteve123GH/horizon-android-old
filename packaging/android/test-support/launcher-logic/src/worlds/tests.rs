@@ -73,7 +73,7 @@ fn lists_what_each_world_is() {
             ("LevelName", name("My survival")),
             ("GameType", Tag::Int(0)),
             ("LastPlayed", Tag::Long(1_700_000_000_000)),
-            ("Version", Tag::compound([("Name", name("26.3"))])),
+            ("Version", Tag::compound([("Name", name("26.4.1"))])),
         ],
     );
     fs::write(survival.join("icon.png"), "png").unwrap();
@@ -107,7 +107,7 @@ fn lists_what_each_world_is() {
     assert_eq!(all[0].mode, "Hardcore");
     assert_eq!(all[1].mode, "Survival");
     assert_eq!(all[1].folder, "Survival");
-    assert_eq!(all[1].version.as_deref(), Some("26.3"));
+    assert_eq!(all[1].version.as_deref(), Some("26.4.1"));
     assert_eq!(all[1].icon, Some(survival.join("icon.png")));
     assert_eq!(
         all[1].last_played,

@@ -91,7 +91,7 @@ mod routing_tests {{
 
     fn native_manifest() -> String {{
         format!(
-            r#"{{{{"schema":1,"id":"{{ID}}","version":"{{VERSION}}","game":"26.3","horizon":"{{HORIZON}}","mixins":"{{MIXINS}}"}}}}"#
+            r#"{{{{"schema":1,"id":"{{ID}}","version":"{{VERSION}}","game":"26.4.1","horizon":"{{HORIZON}}","mixins":"{{MIXINS}}"}}}}"#
         )
     }}
     fn mixin() -> String {{

@@ -334,7 +334,7 @@ mod tests {
             "version": number,
             "api": format!("native-1/{pin}/{THIRD}"),
             "hooks": hooks,
-            "game": "26.3",
+            "game": "26.4.1",
             "broken_on": broken.iter().map(|h| serde_json::json!({"horizon": h, "code": "E0061"})).collect::<Vec<_>>(),
             "file": {"name": "m.hnmod", "url": "https://example.invalid/m.hnmod", "size": 1, "sha256": "00"},
         }))

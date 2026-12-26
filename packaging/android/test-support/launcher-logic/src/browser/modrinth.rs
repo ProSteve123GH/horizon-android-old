@@ -322,7 +322,7 @@ mod shader_tests {
     #[test]
     fn opt_in_shader_search_does_not_change_the_default_source_policy() {
         let hit = serde_json::json!({"project_type":"shader", "project_id":"test",
-            "slug":"test-shader", "title":"Test shader", "versions":["26.3"]});
+            "slug":"test-shader", "title":"Test shader", "versions":["26.4.1"]});
         assert!(parse_hit(&hit).is_none());
         let hits = shader_hits(
             &serde_json::json!({"hits":[hit,{"project_type":"mod","project_id":"not-a-shader"}]}),

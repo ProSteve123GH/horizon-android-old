@@ -1,4 +1,4 @@
-//! Android glue for importing an existing Minecraft 26.3 installation.
+//! Android glue for importing an existing Minecraft 26.4.1 installation.
 //!
 //! The platform-independent importer (`horizon_client::minecraft_import`) fills
 //! the official installer's download cache. This module supplies the two Android
@@ -344,10 +344,10 @@ fn prepare(home: PathBuf, label: String, report: core::Report) {
             }
             let reused = report.files_copied.saturating_add(report.files_reused);
             let text = if report.files_missing == 0 {
-                format!("Minecraft 26.3 imported from {label}. {reused} files were reused.")
+                format!("Minecraft 26.4.1 imported from {label}. {reused} files were reused.")
             } else {
                 format!(
-                    "Minecraft 26.3 imported from {label}. {reused} files were reused and {} missing files were downloaded.",
+                    "Minecraft 26.4.1 imported from {label}. {reused} files were reused and {} missing files were downloaded.",
                     report.files_missing
                 )
             };
@@ -1102,7 +1102,7 @@ mod tests {
         assert!(!plain_name(".."));
         assert!(!plain_name("assets/objects"));
         assert!(!plain_name("nul\0byte"));
-        assert!(plain_name("26.3.jar"));
+        assert!(plain_name("26.4.1.jar"));
         assert!(plain_name("objects"));
     }
 

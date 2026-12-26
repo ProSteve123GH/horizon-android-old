@@ -172,7 +172,7 @@ private fun StatusCard(
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    "${state.version}  ·  Minecraft 26.3  ·  ${state.config.renderer}",
+                    "${state.version}  ·  Minecraft 26.4.1  ·  ${state.config.renderer}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
@@ -326,7 +326,7 @@ private fun InstallCard(install: Install, actions: LauncherActions, modifier: Mo
 private fun ImportOptions(install: Install, actions: LauncherActions) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
-            "Already have Minecraft 26.3? Reuse its files from this phone or a ZIP; only missing files download. " +
+            "Already have Minecraft 26.4.1? Reuse its files from this phone or a ZIP; only missing files download. " +
                 "Java libraries and LWJGL are not needed by Horizon.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -416,7 +416,7 @@ fun RemoveInstallationDialog(install: Install, onDismiss: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "This deletes the prepared Minecraft 26.3 files (${formatBytes(install.sizeBytes)}) " +
+                    "This deletes the prepared Minecraft 26.4.1 files (${formatBytes(install.sizeBytes)}) " +
                         "so you can import or download them again. Saves, profiles, packs and mods stay.",
                 )
                 error.value?.let { message ->
@@ -513,7 +513,7 @@ private fun VersionCard(state: Snapshot, onClick: () -> Unit, modifier: Modifier
                 }
             }
             Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                Text("Minecraft 26.3", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("Minecraft 26.4.1", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(
                     "${state.config.profileName}  ·  ${state.config.renderScale}%  ·  ${state.config.input}",
                     style = MaterialTheme.typography.bodyMedium,
@@ -651,7 +651,7 @@ private fun PlayActionCard(
                         when (variant) {
                             PlayAction.Play -> "Play"
                             PlayAction.Retry -> "Retry installation"
-                            else -> "Download Minecraft 26.3"
+                            else -> "Download Minecraft 26.4.1"
                         },
                         style = if (variant == PlayAction.Play) {
                             MaterialTheme.typography.headlineSmall
