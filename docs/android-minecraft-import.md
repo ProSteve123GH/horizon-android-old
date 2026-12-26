@@ -1,9 +1,9 @@
 # Reusing an existing Minecraft installation
 
-Horizon Android can import the Minecraft 26.3 files that another launcher
+Horizon Android can import the Minecraft 26.4.1 files that another launcher
 already downloaded on the phone. The import is local: nothing is uploaded. Files
 that are missing from the source are downloaded from Mojang during preparation,
-using the same pinned hashes as **Download Minecraft 26.3**. Horizon does not
+using the same pinned hashes as **Download Minecraft 26.4.1**. Horizon does not
 bundle or redistribute Mojang jars or assets.
 
 ## What is needed
@@ -13,8 +13,8 @@ launcher layout is:
 
 ```text
 .minecraft/
-├── versions/26.3/26.3.json       # required
-├── versions/26.3/26.3.jar        # or versions/26.3/client.jar
+├── versions/26.4.1/26.4.1.json     # required
+├── versions/26.4.1/26.4.1.jar      # or versions/26.4.1/client.jar
 ├── assets/indexes/34.json        # optional; downloaded when absent
 └── assets/objects/aa/<sha1>      # optional; downloaded when absent
 ```
@@ -26,8 +26,8 @@ The importer also accepts these roots:
 - a ZIP with any of those layouts, including entries named `./...` and Windows
   ZIPs using backslashes.
 
-The version JSON may also be at `versions/26.3.json`. A launcher that stores the
-client JAR as `versions/26.3/client.jar` is supported.
+The version JSON may also be at `versions/26.4.1.json`. A launcher that stores the
+client JAR as `versions/26.4.1/client.jar` is supported.
 
 ## What is not imported
 
@@ -61,7 +61,7 @@ again.
 Android 11 and later restrict access to other apps' private directories,
 including many `Android/data/<package>/` folders. If the launcher's `.minecraft`
 folder cannot be selected, export it as a ZIP from that launcher and use
-**Import ZIP**, or use **Download Minecraft 26.3**.
+**Import ZIP**, or use **Download Minecraft 26.4.1**.
 
 Folder enumeration is read-only and has limits: 50,000 indexed files, 24 levels
 of nesting and 32 MiB per metadata file. Directories that are never imported are
@@ -96,8 +96,8 @@ preparation, instead of being replaced by the current index. This matters
 because the republished index changed translation files: keeping the source
 index reuses every asset the source contains, while switching indexes would
 download those translations again. A version JSON rewritten by a launcher is not
-accepted unless its hash is one of those Mojang manifests; use the official 26.3
-metadata or **Download Minecraft 26.3** in that case.
+accepted unless its hash is one of those Mojang manifests; use the official 26.4.1
+metadata or **Download Minecraft 26.4.1** in that case.
 
 The progress screen separates checking from downloading. A complete import can
 show the full installation size while the detail says that nothing was
@@ -113,12 +113,12 @@ cannot match the source's `assets/objects` files, so the installer downloads the
 assets named by the official index.
 
 The import record in
-`.local/horizon-client/26.3/minecraft-import.json` keeps the source label and
+`.local/horizon-client/26.4.1/minecraft-import.json` keeps the source label and
 counts. It is not player data and is removed by **Remove resources**.
 
 ## Storage and interruption
 
-A full Minecraft 26.3 installation is roughly 500 MiB. An import needs room for
+A full Minecraft 26.4.1 installation is roughly 500 MiB. An import needs room for
 the copied cache and the prepared staging directory, so the launcher checks for
 about twice the source/install size plus a 128 MiB reserve. The exact check is
 shown in the UI as free space.
@@ -130,7 +130,7 @@ installation. `.partial` files left by a killed process are removed at the next
 import.
 
 If preparation fails, the previous prepared installation is left in place. On
-the next attempt the installer restores `26.3.previous` if it was interrupted
+the next attempt the installer restores `26.4.1.previous` if it was interrupted
 between renames.
 
 ## Repairing an installed copy
@@ -153,11 +153,11 @@ source launcher's folder, because Horizon never uses LWJGL.
 **Remove resources** deletes only:
 
 ```text
-.local/horizon-client/26.3
-.local/horizon-client/26.3.previous
-.local/horizon-client/26.3.partial
+.local/horizon-client/26.4.1
+.local/horizon-client/26.4.1.previous
+.local/horizon-client/26.4.1.partial
 .local/horizon-client/official.partial
-cacheDir/minecraft-downloads/26.3
+cacheDir/minecraft-downloads/26.4.1
 ```
 
 Saves, profiles, resource packs, mods, engine tables and the selected source
@@ -167,9 +167,9 @@ folder are kept. The source is never deleted or modified.
 
 | Symptom | Cause and fix |
 | --- | --- |
-| “No Minecraft 26.3 installation was found” | The folder has no accepted `versions/26.3/26.3.json`, or a launcher rewrote it. Point the picker at `.minecraft`, use official metadata, or use **Download**. |
-| “This installation is not Minecraft 26.3” | The source is another Minecraft version. Horizon only launches 26.3. |
-| “Minecraft game files differ from this engine's pinned version” | The client JAR is not the pinned 26.3 build. Use **Download**. |
+| “No Minecraft 26.4.1 installation was found” | The folder has no accepted `versions/26.4.1/26.4.1.json`, or a launcher rewrote it. Point the picker at `.minecraft`, use official metadata, or use **Download**. |
+| “This installation is not Minecraft 26.4.1” | The source is another Minecraft version. Horizon only launches 26.4.1. |
+| “Minecraft game files differ from this engine's pinned version” | The client JAR is not the pinned 26.4.1 build. Use **Download**. |
 | “Asset index does not match...” | The index is from another version or was modified. Remove it from the source and retry; the installer downloads the official index. |
 | “Installation file is corrupt” | A source file has the wrong size/hash. The error names it. Replace it or use **Download**. |
 | Picker cannot open a folder | Android 11+ blocks other apps' private directories. Export a ZIP or use **Download**. |

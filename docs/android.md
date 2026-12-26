@@ -1,6 +1,6 @@
 # Horizon on Android
 
-Horizon Android is a native Rust/wgpu client for Minecraft Java **26.3**.
+Horizon Android is a native Rust/wgpu client for Minecraft Java **26.4.1**.
 It downloads the required resources on the device and supports single player
 and Java multiplayer. It does not run arbitrary Minecraft JAR versions.
 
@@ -9,7 +9,7 @@ and Java multiplayer. It does not run arbitrary Minecraft JAR versions.
 1. Install an APK matching the device architecture. Fork dev builds are in
    [development APKs](android-dev-builds.md); upstream release APKs are on
    [Vasysik/horizon-android Releases](https://github.com/Vasysik/horizon-android/releases).
-2. Open Horizon and choose **Download Minecraft 26.3**, or reuse an existing
+2. Open Horizon and choose **Download Minecraft 26.4.1**, or reuse an existing
    installation with **Import folder** / **Import ZIP**.
 3. Wait for resource verification and installation, then choose **Play**.
 
@@ -19,7 +19,7 @@ entries are reused after an interrupted download. Subsequent launches can use
 the installed resources offline. No PC preparation or Java runtime is required
 on the phone. Use a licensed Minecraft account for authenticated servers.
 
-Reusing another launcher's 26.3 files is local and optional. Horizon ignores
+Reusing another launcher's 26.4.1 files is local and optional. Horizon ignores
 Java libraries, LWJGL and Java runtimes, copies only the pinned client JAR,
 asset index and asset objects, and downloads anything missing. See
 [Minecraft installation import](android-minecraft-import.md). Android 11+ may
@@ -60,7 +60,7 @@ The game runs in a separate `:game` process as an Android `NativeActivity`. The
 classic Rust launcher pages were removed; the game process starts the world
 directly and returns to the launcher when the player leaves the game.
 
-- **Play:** download or import Minecraft 26.3, repair missing resources, and
+- **Play:** download or import Minecraft 26.4.1, repair missing resources, and
   launch a world or server.
 - **Skins:** import and apply local skin/cape PNGs, preview Classic/Slim, and
   perform explicit cloud actions.
@@ -345,7 +345,7 @@ triggers need a separate backend. Leaving the game returns to the launcher.
 
 Install Rust 1.95 (pinned in `rust-toolchain.toml`), Python 3.11+, Android SDK
 platform 36, build tools 35, NDK 28.2.13676358, JDK 17 for Gradle and Gradle 8.14.
-Vanilla Minecraft 26.3 requires Java SE 25, but Horizon is native Rust and does
+Vanilla Minecraft 26.4.1 requires Java SE 25, but Horizon is native Rust and does
 not run the Java client. JDK 25 is only for Mojang's Java data exporters;
 Gradle 8.14 runs on JDK 17 because Java 25 requires Gradle 9.1 or newer. Android
 Studio's bundled JDK 17 is supported for the Gradle side. Prepare the pinned
