@@ -25,7 +25,7 @@
 
 <p align="center">
   <b>Official SMP:</b> <code>play.playhorizon.dev</code><br>
-  <sub>Running on Horizon's Rust server. Join with Horizon or any Minecraft: Java Edition 26.3 client.</sub>
+  <sub>Running on Horizon's Rust server. Join with Horizon or any Minecraft: Java Edition 26.4.1 client.</sub>
 </p>
 
 <p align="center">
@@ -44,7 +44,7 @@
 
 <p align="center">
   Our community survival server at <code>play.playhorizon.dev</code> runs on Horizon's own Rust server.<br>
-  Everyone is welcome with Horizon or any Minecraft: Java Edition 26.3 client, no mods required. Say hi on <a href="https://discord.gg/playhorizon">Discord</a>.
+  Everyone is welcome with Horizon or any Minecraft: Java Edition 26.4.1 client, no mods required. Say hi on <a href="https://discord.gg/playhorizon">Discord</a>.
 </p>
 
 <h2 align="center">What you get</h2>
@@ -83,7 +83,7 @@ This branch is an unofficial native Android fork of Horizon, bringing the Rust g
 - **Sound and device integration.** AAudio playback, Android vibration, screenshots with a gallery, and Android Keystore-backed storage for saved account credentials.
 - **Horizon content mods.** Sandboxed `.hmod` content support on 64-bit builds. Resource packs and shader packs can also be installed through the launcher.
 
-The fork currently targets **Minecraft: Java Edition 26.3**. It does not run arbitrary Minecraft JAR versions. Java mods (Fabric, Forge, NeoForge and Mixin) do not run; native-code mods are not built for Android; hardware gamepad support is incomplete; Microsoft account integration is still a development configuration. A successful CI build is not a device test. See [Android feature support](docs/android-features.md) for the detailed implementation and remaining platform work, and [Development APKs](docs/android-dev-builds.md) before installing or distributing these builds.
+The fork currently targets **Minecraft: Java Edition 26.4.1**. It does not run arbitrary Minecraft JAR versions. Java mods (Fabric, Forge, NeoForge and Mixin) do not run; native-code mods are not built for Android; hardware gamepad support is incomplete; Microsoft account integration is still a development configuration. A successful CI build is not a device test. See [Android feature support](docs/android-features.md) for the detailed implementation and remaining platform work, and [Development APKs](docs/android-dev-builds.md) before installing or distributing these builds.
 
 The Android build uses the Rust toolchain pinned in `rust-toolchain.toml`, Python 3.11+, Android SDK platform 36, Android build tools 35, NDK 28.2.13676358, JDK 17 for Gradle and Gradle 8.14. See the [Android build guide](docs/android.md#build-developers-only) for full setup, signing, output paths and checks. Keep generated inputs, Minecraft files, APKs, account data and signing keys out of Git.
 

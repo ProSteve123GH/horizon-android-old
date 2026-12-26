@@ -88,7 +88,7 @@ The importer checks the same pins as the official installer:
 - the asset index against the accepted index hashes;
 - every copied asset object against its SHA-1 and size.
 
-Mojang has republished the 26.3 version JSON several times; only the asset
+Mojang has republished the 26.4.1 version JSON several times; only the asset
 index changed. Horizon accepts the pinned manifest, the current launcher-meta
 manifest and their asset indexes, so an existing launcher can keep whichever
 one it downloaded. The accepted asset index from the source is also kept during
