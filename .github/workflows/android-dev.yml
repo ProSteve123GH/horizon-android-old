@@ -206,6 +206,32 @@ jobs:
           path: .local/dev-signing
           key: horizon-dev-signing-v1
 
+      - name: Patch android-activity crate stack size
+        # The external android-activity crate (v0.6.1 from crates.io) spawns the
+        # android_main thread with Rust's default 2 MiB stack. Patch it to use
+        # a 4 MiB stack to prevent stack overflow in android_main.
+        run: |
+          set -euo pipefail
+          # Find the android-activity crate source in the cargo registry
+          CRATE_DIR=$(find ~/.cargo/registry/src -name "android-activity*" -type d | head -1)
+          if [[ -z "$CRATE_DIR" ]]; then
+            echo "WARNING: android-activity crate source not found in cargo registry, skipping patch"
+            exit 0
+          fi
+          echo "Found android-activity crate at: $CRATE_DIR"
+          # Patch the thread spawn in glue.rs to use a 4 MiB stack size
+          GLUE_RS="$CRATE_DIR/src/native_activity/glue.rs"
+          if [[ -f "$GLUE_RS" ]]; then
+            # Replace std::thread::spawn(move || with Builder pattern
+            sed -i 's|std::thread::spawn(move |||std::thread::Builder::new().stack_size(4 * 1024 * 1024).spawn(move |||' "$GLUE_RS"
+            # Append .expect("Failed to spawn android_main thread") after the closing });
+            sed -i 's|});$|.expect("Failed to spawn android_main thread"));|' "$GLUE_RS"
+            echo "Patched $GLUE_RS"
+            # Show the changed lines
+            grep -n "thread::Builder\|thread::spawn\|stack_size\|expect" "$GLUE_RS" | head -10
+          else
+            echo "WARNING: glue.rs not found at expected path, skipping patch"
+          fi
       - name: Audit the public source tree and packaging boundaries
         run: |
           python3 tools/check_public_tree.py
@@ -217,6 +243,7 @@ jobs:
       - name: Build, sign and audit the Horizon Android dev APK
         env:
           ABI: ${{ matrix.abi }}
+          RUST_MIN_STACK: 16777216
         run: |
           python3 tools/android_build.py --abi "$ABI" --public --profile "$PROFILE" \
             --sdk "$ANDROID_HOME" --java-home "$JAVA17_HOME" --gradle "$(command -v gradle)" \

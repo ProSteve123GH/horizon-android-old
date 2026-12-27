@@ -2867,6 +2867,7 @@ impl Audio {
         let (stop, stopped) = std::sync::mpsc::channel::<()>();
         let thread = std::thread::Builder::new()
             .name("Audio output".into())
+            .stack_size(4 * 1024 * 1024)
             .spawn(move || {
                 match open(mixer.clone(), &target)
                     .and_then(|candidate| candidate.activate(&mixer, || {}))
