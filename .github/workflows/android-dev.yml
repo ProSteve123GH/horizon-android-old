@@ -224,6 +224,14 @@ jobs:
             --dev-build "${GITHUB_RUN_NUMBER}.${GITHUB_SHA:0:12}" \
             --dev-version-code "$((1000 + GITHUB_RUN_NUMBER))"
 
+      - name: Upload the native crash symbols for this build
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: horizon-native-symbols-${{ github.run_number }}-${{ matrix.abi }}
+          path: .local/android/native-symbols/
+          if-no-files-found: ignore
+          retention-days: 2
+
       - name: Collect the signed APK, SHA-256 checksum and BUILD.json
         env:
           ABI: ${{ matrix.abi }}
