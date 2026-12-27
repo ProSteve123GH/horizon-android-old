@@ -206,6 +206,58 @@ jobs:
           path: .local/dev-signing
           key: horizon-dev-signing-v1
 
+      - name: Patch android-activity crate stack size
+        # The external android-activity crate (v0.6.1 from crates.io) spawns the
+        # android_main thread with Rust's default 2 MiB stack. Patch it to use
+        # a 4 MiB stack to prevent stack overflow in android_main.
+        run: |
+          set -euo pipefail
+          # Find the android-activity crate source in the cargo registry
+          CRATE_DIR=$(find ~/.cargo/registry/src -name "android-activity*" -type d | head -1)
+          if [[ -z "$CRATE_DIR" ]]; then
+            echo "WARNING: android-activity crate source not found in cargo registry, skipping patch"
+            exit 0
+          fi
+          echo "Found android-activity crate at: $CRATE_DIR"
+          # Patch the thread spawn in glue.rs to use a 4 MiB stack size
+          GLUE_RS="$CRATE_DIR/src/native_activity/glue.rs"
+          if [[ -f "$GLUE_RS" ]]; then
+            # Replace the exact thread-spawn block with the 4 MiB stack Builder
+            # pattern. Use Python string replacement: the Rust closure syntax
+            # `move ||` contains `|`, which breaks a `|`-delimited pattern, and
+            # an end-anchored `});$` match would hit all 18 closing lines in
+            # glue.rs rather than just the spawn call.
+            python3 - "$GLUE_RS" <<'PY'
+          import sys
+          from pathlib import Path
+
+          glue = Path(sys.argv[1])
+          source = glue.read_text()
+          old = (
+              "        std::thread::spawn(move || {\n"
+              "            let activity: *mut ndk_sys::ANativeActivity = activity_ptr as *mut _;\n"
+              "            rust_glue_entry(rust_glue, activity, main_looper);\n"
+              "        });"
+          )
+          new = (
+              "        std::thread::Builder::new()\n"
+              "            .stack_size(4 * 1024 * 1024)\n"
+              "            .spawn(move || {\n"
+              "            let activity: *mut ndk_sys::ANativeActivity = activity_ptr as *mut _;\n"
+              "            rust_glue_entry(rust_glue, activity, main_looper);\n"
+              "        })\n"
+              '        .expect("Failed to spawn android_main thread");'
+          )
+          count = source.count(old)
+          assert count == 1, f"expected exactly 1 thread::spawn block in {glue}, found {count}"
+          glue.write_text(source.replace(old, new, 1))
+          PY
+            echo "Patched $GLUE_RS"
+            # Show the changed lines
+            grep -n "thread::Builder\|thread::spawn\|stack_size\|expect" "$GLUE_RS" | head -10
+          else
+            echo "WARNING: glue.rs not found at expected path, skipping patch"
+          fi
       - name: Audit the public source tree and packaging boundaries
         run: |
           python3 tools/check_public_tree.py
@@ -217,12 +269,21 @@ jobs:
       - name: Build, sign and audit the Horizon Android dev APK
         env:
           ABI: ${{ matrix.abi }}
+          RUST_MIN_STACK: 16777216
         run: |
           python3 tools/android_build.py --abi "$ABI" --public --profile "$PROFILE" \
             --sdk "$ANDROID_HOME" --java-home "$JAVA17_HOME" --gradle "$(command -v gradle)" \
             --ndk-version "$NDK_VERSION" --build-tools-version "$BUILD_TOOLS_VERSION" \
             --dev-build "${GITHUB_RUN_NUMBER}.${GITHUB_SHA:0:12}" \
             --dev-version-code "$((1000 + GITHUB_RUN_NUMBER))"
+
+      - name: Upload the native crash symbols for this build
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: horizon-native-symbols-${{ github.run_number }}-${{ matrix.abi }}
+          path: .local/android/native-symbols/
+          if-no-files-found: ignore
+          retention-days: 2
 
       - name: Collect the signed APK, SHA-256 checksum and BUILD.json
         env:
