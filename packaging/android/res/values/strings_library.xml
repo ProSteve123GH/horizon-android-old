@@ -7,7 +7,7 @@
 <resources>
     <!-- Servers -->
     <string name="servers_title">Servers</string>
-    <string name="servers_subtitle_shared">The game\'s Multiplayer list and this one are the same.</string>
+    <string name="servers_subtitle_shared">Shared with the game\'s Multiplayer list.</string>
     <string name="servers_subtitle_instance">In %1$s. Shared with the game\'s Multiplayer list.</string>
     <string name="servers_refresh">Refresh servers</string>
     <string name="servers_add">Add server</string>
@@ -46,7 +46,7 @@
     <string name="servers_added">Added %1$s.</string>
     <string name="servers_saved">Saved %1$s.</string>
     <string name="servers_remove_title">Remove %1$s?</string>
-    <string name="servers_remove_body">This removes the entry from this device\'s server list, including its favorite mark and group. The server itself is not changed.</string>
+    <string name="servers_remove_body">This removes the entry, its favorite mark and its group from this device; the server itself is unchanged.</string>
     <string name="servers_add_title">Add server</string>
     <string name="servers_edit_title">Edit server</string>
     <string name="servers_edit_intro">This entry is shared with the game\'s Multiplayer screen. No account or password is stored.</string>
@@ -55,7 +55,7 @@
     <string name="servers_name_count">%1$d/%2$d</string>
     <string name="servers_address">Address</string>
     <string name="servers_address_placeholder">play.example.com or 203.0.113.4:25565</string>
-    <string name="servers_address_hint">Hostname, IPv4, or [IPv6], with an optional port. Default: 25565.</string>
+    <string name="servers_address_hint">A hostname, IPv4 or [IPv6] address, with an optional port; the default port is 25565.</string>
     <string name="servers_group">Group (optional)</string>
     <string name="servers_group_placeholder">Friends</string>
     <string name="servers_group_hint">Groups and favorites stay on this device.</string>
@@ -131,7 +131,7 @@
     <string name="profiles_create">Create</string>
     <string name="profiles_save">Save</string>
     <string name="profiles_delete_title">Delete %1$s?</string>
-    <string name="profiles_delete_body">Its %1$s and %2$s of files are deleted from this phone. This cannot be undone.</string>
+    <string name="profiles_delete_body">Its %1$s and %2$s of files are deleted from this phone, and this cannot be undone.</string>
     <string name="profiles_cancel">Cancel</string>
     <string name="profiles_name">Name</string>
     <string name="profiles_name_placeholder">Survival, Modded, Creative…</string>
@@ -140,7 +140,7 @@
     <!-- Touch layouts -->
     <string name="touch_title">Touch layout profiles</string>
     <string name="touch_subtitle">For %1$s · %2$s</string>
-    <string name="touch_hint">Move and resize the controls themselves inside the game\'s Options › Controls; a profile snapshots that arrangement so you can switch between saved ones.</string>
+    <string name="touch_hint">Move and resize controls in the game\'s Options › Controls; a profile saves that arrangement so you can switch back to it.</string>
     <string name="touch_loading">Loading touch layouts…</string>
     <string name="touch_load_failed">Could not load touch layout profiles</string>
     <string name="touch_preview_key">Key</string>
@@ -149,7 +149,7 @@
     <string name="touch_empty_title">No layout profiles yet</string>
     <string name="touch_empty_body">\"New\" snapshots the controls as they are set up in the game right now.</string>
     <string name="touch_reset">Reset to the default layout</string>
-    <string name="touch_note">A profile keeps the control mode, every placement, button visibility and the positions of your custom keys. Applying one replaces those in the current instance; sensitivity, handedness, the dynamic joystick, the gyroscope and your key actions are never changed, and a key you added later keeps its own position. Changes apply when the touch controls are next reloaded.</string>
+    <string name="touch_note">A profile keeps the control mode, placements, button visibility and custom-key positions of this instance; sensitivity, handedness, the joystick and the gyroscope are never changed. Changes apply when the touch controls are next reloaded.</string>
     <string name="touch_more">More for %1$s</string>
     <string name="touch_save_current">Save the current layout here</string>
     <string name="touch_rename">Rename</string>
@@ -159,7 +159,7 @@
     <string name="touch_tap_to_apply">Tap to apply</string>
     <string name="touch_unreadable">This snapshot is not readable by this build.</string>
     <string name="touch_apply_title">Apply %1$s?</string>
-    <string name="touch_apply_body">The current control mode, placements, button visibility and custom-key positions in this instance are replaced. Save the arrangement you have now as a new profile first if you want to switch back to it.</string>
+    <string name="touch_apply_body">The control mode, placements, visibility and custom-key positions of this instance are replaced; save your current arrangement as a profile first if you want it back.</string>
     <string name="touch_apply_unreadable">This snapshot is not readable by this build and cannot be applied.</string>
     <string name="touch_apply">Apply</string>
     <string name="touch_cancel">Cancel</string>
@@ -167,9 +167,9 @@
     <string name="touch_new_title">New layout profile</string>
     <string name="touch_save">Save</string>
     <string name="touch_delete_title">Delete %1$s?</string>
-    <string name="touch_delete_body">Only this snapshot is removed. The touch layout keeps whatever is applied right now.</string>
+    <string name="touch_delete_body">Only this snapshot is removed; the touch layout keeps whatever is applied right now.</string>
     <string name="touch_reset_title">Reset to the default layout?</string>
-    <string name="touch_reset_body">The placements and button visibility go back to the factory defaults and the active profile is cleared. Custom keys are kept with their key actions and return to the factory grid; sensitivity, handedness and the gyroscope stay as they are.</string>
+    <string name="touch_reset_body">The placements and button visibility go back to the factory defaults and the active profile is cleared; custom keys are kept with their key actions and return to the factory grid, and sensitivity, handedness and the gyroscope stay as they are.</string>
     <string name="touch_reset_action">Reset</string>
 
     <!-- Backup and restore -->
@@ -189,7 +189,7 @@
     <string name="backup_restore_failed">Could not restore that backup</string>
     <string name="backup_restore_finished">Restore finished.</string>
     <string name="backup_restore_title">Restore %1$s?</string>
-    <string name="backup_restore_overwrite_body">Existing files with the same names will be overwritten. This cannot be undone.</string>
-    <string name="backup_restore_keep_body">Files that already exist are left untouched. Use the overwrite switch if you need to replace them.</string>
+    <string name="backup_restore_overwrite_body">Existing files with the same names are overwritten, and this cannot be undone.</string>
+    <string name="backup_restore_keep_body">Files that already exist are left untouched; enable Overwrite to replace them.</string>
     <string name="backup_cancel">Cancel</string>
 </resources>

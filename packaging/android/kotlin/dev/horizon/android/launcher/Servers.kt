@@ -16,7 +16,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,7 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -47,7 +45,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -66,6 +63,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -75,6 +73,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.horizon.android.NativeBridge
 import dev.horizon.android.R
@@ -255,7 +254,7 @@ internal fun rememberLibraryBitmap(key: String?, decode: () -> Bitmap?): Bitmap?
 }
 
 @Composable
-private fun ServerIcon(server: SavedServer, size: Int) {
+private fun ServerIcon(server: SavedServer, size: Dp) {
     val bitmap = rememberLibraryBitmap(server.icon) {
         server.icon?.let { encoded ->
             val bytes = Base64.decode(encoded, Base64.DEFAULT)
@@ -263,8 +262,8 @@ private fun ServerIcon(server: SavedServer, size: Int) {
         }
     }
     Surface(
-        modifier = Modifier.size(size.dp),
-        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.size(size),
+        shape = HorizonShapeTokens.media,
         color = MaterialTheme.colorScheme.secondaryContainer,
     ) {
         if (bitmap != null) {
@@ -426,12 +425,11 @@ fun ServersSheet(onDismiss: () -> Unit, onPlay: () -> Unit) {
             IconButton(onClick = { error = null; notice = null; reload() }) {
                 Icon(Icons.Rounded.Refresh, stringResource(R.string.servers_refresh))
             }
-            FilledTonalButton(
+            PrimaryAction(
+                label = stringResource(R.string.servers_add),
+                icon = Icons.Rounded.Add,
                 onClick = { editor = ServerEditor(null, "", "", "", false) },
-                contentPadding = PaddingValues(horizontal = 14.dp),
-            ) {
-                Icon(Icons.Rounded.Add, stringResource(R.string.servers_add), Modifier.size(18.dp))
-            }
+            )
         },
         onDismiss = onDismiss,
     ) {
@@ -443,7 +441,7 @@ fun ServersSheet(onDismiss: () -> Unit, onPlay: () -> Unit) {
         } else {
             item(key = "count") {
                 Row(
-                    Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                    Modifier.fillMaxWidth().padding(bottom = HorizonSpacing.xs),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -457,7 +455,7 @@ fun ServersSheet(onDismiss: () -> Unit, onPlay: () -> Unit) {
                         enabled = current.servers.isNotEmpty() && !checking,
                     ) {
                         Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(HorizonSpacing.xs))
                         Text(
                             if (checking) {
                                 stringResource(R.string.servers_checking)
@@ -473,8 +471,8 @@ fun ServersSheet(onDismiss: () -> Unit, onPlay: () -> Unit) {
                     Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(bottom = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        .padding(bottom = HorizonSpacing.xs),
+                    horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
                 ) {
                     FilterChip(
                         selected = filter == ServerFilter.All,
@@ -531,7 +529,7 @@ fun ServersSheet(onDismiss: () -> Unit, onPlay: () -> Unit) {
                         shown.orEmpty(),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(vertical = 4.dp),
+                        modifier = Modifier.padding(vertical = HorizonSpacing.xs),
                     )
                 }
             }
@@ -573,9 +571,9 @@ fun ServersSheet(onDismiss: () -> Unit, onPlay: () -> Unit) {
                     server = server,
                     status = statuses[server.address],
                     shape = if (visible.size == 1) {
-                        RoundedCornerShape(24.dp)
+                        HorizonShapeTokens.panel
                     } else {
-                        connectedShape(position, visible.size)
+                        connectedShape(position, visible.size, outer = 20)
                     },
                     modifier = if (reduced) Modifier else Modifier.animateItem(),
                     canMoveUp = filter == ServerFilter.All && server.index > 0,
@@ -665,7 +663,7 @@ private fun serverEditor(server: SavedServer) = ServerEditor(
 private fun ServerRow(
     server: SavedServer,
     status: ServerStatus?,
-    shape: RoundedCornerShape,
+    shape: Shape,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     modifier: Modifier = Modifier,
@@ -684,17 +682,17 @@ private fun ServerRow(
     Surface(
         onClick = onLaunch,
         shape = shape,
-        color = colors.surfaceContainer,
+        color = colors.surfaceContainerHigh,
         modifier = modifier.fillMaxWidth(),
     ) {
         Row(
-            Modifier.padding(start = 10.dp, top = 8.dp, bottom = 8.dp),
+            Modifier.padding(start = HorizonSpacing.lg, top = HorizonSpacing.sm, bottom = HorizonSpacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ServerIcon(server, 48)
+            ServerIcon(server, HorizonSizes.iconTileWide)
             Column(
-                Modifier.weight(1f).padding(horizontal = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(1.dp),
+                Modifier.weight(1f).padding(horizontal = HorizonSpacing.lg),
+                verticalArrangement = Arrangement.spacedBy(HorizonSpacing.xxs),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -706,7 +704,7 @@ private fun ServerRow(
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (server.favorite) {
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(HorizonSpacing.xs))
                         Icon(
                             Icons.Rounded.Star,
                             stringResource(R.string.servers_favorite),
@@ -862,7 +860,7 @@ private fun ServerEditDialog(
                 Modifier
                     .heightIn(max = 520.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
             ) {
                 Text(
                     stringResource(R.string.servers_edit_intro),

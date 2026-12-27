@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +26,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.RotateLeft
@@ -99,17 +97,17 @@ fun SkinsScreen(
     }
     if (wide) {
         // Medium and expanded windows pin the preview beside the scrolling library.
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.lg)) {
             Column(
                 Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(HorizonSpacing.md),
             ) {
                 PreviewCard(wardrobe, short, Modifier.fillMaxWidth())
             }
             LazyColumn(
                 Modifier.weight(1f).fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(HorizonSpacing.md),
+                contentPadding = PaddingValues(bottom = HorizonSpacing.xl),
             ) {
                 item { LocalGallery(wardrobe, tab, actions) { tab = it } }
                 item { CloudSection(wardrobe, tab) }
@@ -119,8 +117,8 @@ fun SkinsScreen(
     } else {
         LazyColumn(
             Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(HorizonSpacing.md),
+            contentPadding = PaddingValues(bottom = HorizonSpacing.xl),
         ) {
             item { PreviewCard(wardrobe, short, Modifier.fillMaxWidth()) }
             item { LocalGallery(wardrobe, tab, actions) { tab = it } }
@@ -134,14 +132,14 @@ fun SkinsScreen(
 private fun PreviewCard(wardrobe: WardrobeState, short: Boolean, modifier: Modifier = Modifier) {
     val bitmap = rememberFileBitmap(wardrobe.preview, wardrobe.previewStamp)
     Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = HorizonShapeTokens.hero,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier,
     ) {
         Column(
-            Modifier.padding(16.dp),
+            Modifier.padding(HorizonSpacing.lg),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
         ) {
             if (bitmap != null) {
                 Image(
@@ -151,7 +149,7 @@ private fun PreviewCard(wardrobe: WardrobeState, short: Boolean, modifier: Modif
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(if (short) 180.dp else 260.dp)
-                        .clip(RoundedCornerShape(18.dp)),
+                        .clip(HorizonShapeTokens.media),
                 )
             } else {
                 Box(
@@ -161,13 +159,13 @@ private fun PreviewCard(wardrobe: WardrobeState, short: Boolean, modifier: Modif
                     Icon(
                         Icons.Rounded.Face,
                         contentDescription = null,
-                        modifier = Modifier.size(72.dp),
+                        modifier = Modifier.size(HorizonSizes.heroAction),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SmallIconButton(Icons.AutoMirrored.Rounded.RotateLeft, stringResource(R.string.skins_rotate_left)) {
@@ -183,8 +181,11 @@ private fun PreviewCard(wardrobe: WardrobeState, short: Boolean, modifier: Modif
                     act("wardrobe_zoom", "in")
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = { act("wardrobe_model") }) {
+            Row(horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.sm)) {
+                FilledTonalButton(
+                    onClick = { act("wardrobe_model") },
+                    modifier = Modifier.heightIn(min = HorizonSizes.touch),
+                ) {
                     Text(
                         stringResource(
                             if (wardrobe.model == "slim") R.string.skins_model_slim
@@ -192,7 +193,10 @@ private fun PreviewCard(wardrobe: WardrobeState, short: Boolean, modifier: Modif
                         ),
                     )
                 }
-                OutlinedButton(onClick = { act("wardrobe_hide_cape") }) {
+                OutlinedButton(
+                    onClick = { act("wardrobe_hide_cape") },
+                    modifier = Modifier.heightIn(min = HorizonSizes.touch),
+                ) {
                     Icon(
                         if (wardrobe.hideCape) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                         contentDescription = null,
@@ -219,7 +223,7 @@ private fun SmallIconButton(
     FilledTonalButton(
         onClick = onClick,
         contentPadding = PaddingValues(0.dp),
-        modifier = Modifier.size(48.dp),
+        modifier = Modifier.size(HorizonSizes.touch),
     ) {
         Icon(icon, contentDescription = description, modifier = Modifier.size(20.dp))
     }
@@ -234,11 +238,14 @@ private fun LocalGallery(
 ) {
     val reduced = LocalReducedMotion.current
     Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = HorizonShapeTokens.card,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(
+            Modifier.padding(HorizonSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
+        ) {
             HorizonSegmented(
                 options = listOf(
                     stringResource(R.string.skins_tab_skins),
@@ -257,7 +264,7 @@ private fun LocalGallery(
                 label = "wardrobe-tab",
             ) { activeTab ->
                 val entries = wardrobe.entries.filter { it.kind == activeTab }
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(HorizonSpacing.sm)) {
                     Text(
                         if (entries.isEmpty()) {
                             stringResource(
@@ -270,7 +277,7 @@ private fun LocalGallery(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     entries.chunked(2).forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.sm), modifier = Modifier.fillMaxWidth()) {
                             row.forEach { entry ->
                                 EntryCard(entry, Modifier.weight(1f))
                             }
@@ -282,10 +289,10 @@ private fun LocalGallery(
                     FilledTonalButton(
                         onClick = { actions.importWardrobe(activeTab) },
                         enabled = !wardrobe.damaged,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = HorizonSizes.touch),
                     ) {
                         Icon(Icons.Rounded.AddPhotoAlternate, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(HorizonSpacing.sm))
                         Text(
                             stringResource(
                                 if (activeTab == "cape") R.string.skins_import_cape else R.string.skins_import_skin,
@@ -301,17 +308,12 @@ private fun LocalGallery(
 @Composable
 private fun EntryCard(entry: WardrobeEntry, modifier: Modifier = Modifier) {
     val bitmap = rememberFileBitmap(entry.image)
-    val border = if (entry.selected) {
-        Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(18.dp))
-    } else {
-        Modifier
-    }
+    val colors = MaterialTheme.colorScheme
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = HorizonShapeTokens.nested,
+        color = if (entry.selected) colors.primaryContainer else colors.surfaceContainerHigh,
         modifier = modifier
-            .then(border)
-            // The border alone is not announced: expose the selection to accessibility services.
+            // The container colour alone is not announced: expose the selection to accessibility services.
             .selectable(
                 selected = entry.selected,
                 role = Role.RadioButton,
@@ -319,9 +321,9 @@ private fun EntryCard(entry: WardrobeEntry, modifier: Modifier = Modifier) {
             ),
     ) {
         Column(
-            Modifier.padding(8.dp),
+            Modifier.padding(HorizonSpacing.sm),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(HorizonSpacing.xs),
         ) {
             if (bitmap != null) {
                 // The title below names the entry; the image is decorative.
@@ -329,23 +331,31 @@ private fun EntryCard(entry: WardrobeEntry, modifier: Modifier = Modifier) {
                     bitmap.asImageBitmap(),
                     contentDescription = null,
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)),
+                    modifier = Modifier.size(64.dp).clip(HorizonShapeTokens.media),
                 )
             } else {
                 Icon(
                     Icons.Rounded.Face,
                     contentDescription = null,
                     modifier = Modifier.size(64.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (entry.selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
                 )
             }
-            Text(
-                entry.title,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                fontWeight = if (entry.selected) FontWeight.Bold else FontWeight.Normal,
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.xxs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (entry.selected) {
+                    Icon(Icons.Rounded.Check, null, Modifier.size(14.dp))
+                }
+                Text(
+                    entry.title,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontWeight = if (entry.selected) FontWeight.Bold else FontWeight.Normal,
+                )
+            }
         }
     }
 }
@@ -353,12 +363,16 @@ private fun EntryCard(entry: WardrobeEntry, modifier: Modifier = Modifier) {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun CloudSection(wardrobe: WardrobeState, tab: String) {
+    val colors = MaterialTheme.colorScheme
     Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = HorizonShapeTokens.card,
+        color = colors.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            Modifier.padding(HorizonSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
+        ) {
             Text(
                 stringResource(R.string.skins_cloud_title),
                 style = MaterialTheme.typography.titleMedium,
@@ -371,39 +385,60 @@ private fun CloudSection(wardrobe: WardrobeState, tab: String) {
                     else -> stringResource(R.string.skins_cloud_offline)
                 },
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = colors.onSurfaceVariant,
             )
             if (wardrobe.busy) {
                 LinearWavyProgressIndicator(Modifier.fillMaxWidth())
             }
-            if (wardrobe.provider == null) {
-                OutlinedButton(
-                    onClick = { act("wardrobe_use_cloud") },
-                    enabled = !wardrobe.damaged,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(stringResource(R.string.skins_reset_default)) }
-            }
-            if (wardrobe.provider != null) {
-                FilledTonalButton(onClick = { act("wardrobe_use_cloud") }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Rounded.CloudDownload, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.skins_use_cloud))
-                }
-                OutlinedButton(onClick = { act("wardrobe_cloud") }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.skins_refresh_cloud))
-                }
-                if (tab == "skin") {
-                    OutlinedButton(onClick = { act("wardrobe_upload") }, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Rounded.CloudUpload, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            stringResource(
-                                if (wardrobe.provider == "microsoft") R.string.skins_upload_microsoft
-                                else R.string.skins_manage_ely,
-                            ),
-                        )
+            // The buttons act on the cloud account, so they sit together in their own nested card.
+            Surface(
+                shape = HorizonShapeTokens.nested,
+                color = colors.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    Modifier.padding(HorizonSpacing.md),
+                    verticalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
+                ) {
+                    if (wardrobe.provider == null) {
+                        OutlinedButton(
+                            onClick = { act("wardrobe_use_cloud") },
+                            enabled = !wardrobe.damaged,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = HorizonSizes.touch),
+                        ) { Text(stringResource(R.string.skins_reset_default)) }
+                    }
+                    if (wardrobe.provider != null) {
+                        FilledTonalButton(
+                            onClick = { act("wardrobe_use_cloud") },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = HorizonSizes.touch),
+                        ) {
+                            Icon(Icons.Rounded.CloudDownload, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(HorizonSpacing.sm))
+                            Text(stringResource(R.string.skins_use_cloud))
+                        }
+                        OutlinedButton(
+                            onClick = { act("wardrobe_cloud") },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = HorizonSizes.touch),
+                        ) {
+                            Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(HorizonSpacing.sm))
+                            Text(stringResource(R.string.skins_refresh_cloud))
+                        }
+                        if (tab == "skin") {
+                            OutlinedButton(
+                                onClick = { act("wardrobe_upload") },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = HorizonSizes.touch),
+                            ) {
+                                Icon(Icons.Rounded.CloudUpload, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(HorizonSpacing.sm))
+                                Text(
+                                    stringResource(
+                                        if (wardrobe.provider == "microsoft") R.string.skins_upload_microsoft
+                                        else R.string.skins_manage_ely,
+                                    ),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -438,14 +473,16 @@ private fun CloudSection(wardrobe: WardrobeState, tab: String) {
 @Composable
 private fun CloudRow(title: String, active: Boolean, onClick: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(14.dp)
+    val shape = HorizonShapeTokens.nested
     val color = if (active) colors.primaryContainer else colors.surfaceContainerHigh
     val contentColor = if (active) colors.onPrimaryContainer else colors.onSurface
     val content: @Composable () -> Unit = {
         Row(
-            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            Modifier
+                .heightIn(min = HorizonSizes.row)
+                .padding(horizontal = HorizonSpacing.lg, vertical = HorizonSpacing.sm),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
         ) {
             Text(
                 title,
@@ -494,7 +531,7 @@ private fun NoteCard(wardrobe: WardrobeState) {
         style = MaterialTheme.typography.bodySmall,
         color = if (wardrobe.damaged) MaterialTheme.colorScheme.error
         else MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 8.dp),
+        modifier = Modifier.padding(horizontal = HorizonSpacing.sm),
     )
 }
 

@@ -112,6 +112,16 @@ and a nested one (android-* and dotfiles also never match):
 - **Move back:** the same chooser, reversed; **Move back to app storage** is
   offered whenever internal storage is selected or expected. Restoring deletes
   the shared folder when it is empty.
+- **Storage dialog:** while a move runs it shows the percentage moved beside the
+  progress bar. When the shared folder already holds files, the dialog's primary
+  action is **Back up and use this folder**: the existing folder is renamed to a
+  sibling `Horizon-Android-backup-<millis>` (the two sets of files are never
+  merged, and a backup is never deleted or overwritten) and the app-private
+  files move into a fresh shared folder. The
+  dialog's Backups list shows each saved folder with a readable date; the raw
+  `Horizon-Android-backup-<millis>` name stays on disk. Restoring one first saves
+  the current folder as another backup. The dialog also explains that the storage
+  access Android asks for is used only for the shared game folder.
 - **Failure safety:** files are copied to the destination first, then
   re-read and compared byte for byte; only then are the sources deleted.
   Any error rolls back everything the run created; the source is untouched.

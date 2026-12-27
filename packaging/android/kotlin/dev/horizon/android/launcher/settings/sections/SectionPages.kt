@@ -11,8 +11,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import dev.horizon.android.R
+import dev.horizon.android.launcher.HorizonSpacing
 import dev.horizon.android.launcher.LauncherActions
 import dev.horizon.android.launcher.SettingRow
 import dev.horizon.android.launcher.Snapshot
@@ -43,7 +43,7 @@ internal fun CategorySection(category: SettingsCategory, rows: List<SettingRow>,
 
 @Composable
 private fun StorageSection(rows: List<SettingRow>, scope: SectionScope) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(HorizonSpacing.md)) {
         StorageAccessRow(scope.extraWide)
         SettingsRowList(rows, scope.state, scope.actions, scope.extraWide, scope.onStorage, scope.onGameFiles)
         ShortcutRow(
@@ -58,7 +58,7 @@ private fun StorageSection(rows: List<SettingRow>, scope: SectionScope) {
 
 @Composable
 private fun ModsSection(rows: List<SettingRow>, scope: SectionScope) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(HorizonSpacing.md)) {
         if (rows.isNotEmpty()) {
             SettingsRowList(rows, scope.state, scope.actions, scope.extraWide, scope.onStorage, scope.onGameFiles)
         }
@@ -66,14 +66,14 @@ private fun ModsSection(rows: List<SettingRow>, scope: SectionScope) {
             stringResource(R.string.settings_mods_tabs_hint),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 4.dp),
+            modifier = Modifier.padding(horizontal = HorizonSpacing.xs),
         )
     }
 }
 
 @Composable
 private fun AccountsSection(rows: List<SettingRow>, scope: SectionScope) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(HorizonSpacing.md)) {
         if (rows.isNotEmpty()) {
             SettingsRowList(rows, scope.state, scope.actions, scope.extraWide, scope.onStorage, scope.onGameFiles)
         }

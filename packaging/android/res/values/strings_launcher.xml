@@ -14,11 +14,11 @@
 
     <!-- Shell state -->
     <string name="shell_load_failed_title">Launcher unavailable</string>
-    <string name="shell_load_failed">The launcher could not load its data. Check the installation, then tap Retry.</string>
+    <string name="shell_load_failed">The launcher could not load its data; check the installation and try again.</string>
     <string name="launcher_retry">Retry</string>
     <string name="launcher_account">Account</string>
-    <string name="launcher_engine_data_failed">Horizon could not prepare its game data. Check that the installation is intact and try again.</string>
-    <string name="launcher_background_import_failed">That file could not be used. Choose a PNG, JPEG or WebP image.</string>
+    <string name="launcher_engine_data_failed">Horizon could not prepare its game data; check the installation and try again.</string>
+    <string name="launcher_background_import_failed">That file could not be used; choose a PNG, JPEG or WebP image.</string>
     <string name="launcher_no_reply">The launcher did not reply.</string>
     <string name="launcher_imported_skin">Imported skin</string>
     <string name="launcher_imported_cape">Imported cape</string>
@@ -27,7 +27,7 @@
     <string name="launcher_ok">OK</string>
     <string name="launcher_cancel">Cancel</string>
     <string name="launcher_save">Save</string>
-    <string name="launcher_discard">Cancel</string>
+    <string name="launcher_discard">Discard</string>
     <string name="launcher_dismiss">Dismiss</string>
     <string name="launcher_back">Back</string>
 

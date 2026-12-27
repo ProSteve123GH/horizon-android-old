@@ -222,10 +222,36 @@ jobs:
           # Patch the thread spawn in glue.rs to use a 4 MiB stack size
           GLUE_RS="$CRATE_DIR/src/native_activity/glue.rs"
           if [[ -f "$GLUE_RS" ]]; then
-            # Replace std::thread::spawn(move || with Builder pattern
-            sed -i 's|std::thread::spawn(move |||std::thread::Builder::new().stack_size(4 * 1024 * 1024).spawn(move |||' "$GLUE_RS"
-            # Append .expect("Failed to spawn android_main thread") after the closing });
-            sed -i 's|});$|.expect("Failed to spawn android_main thread"));|' "$GLUE_RS"
+            # Replace the exact thread-spawn block with the 4 MiB stack Builder
+            # pattern. Use Python string replacement: the Rust closure syntax
+            # `move ||` contains `|`, which breaks a `|`-delimited pattern, and
+            # an end-anchored `});$` match would hit all 18 closing lines in
+            # glue.rs rather than just the spawn call.
+            python3 - "$GLUE_RS" <<'PY'
+          import sys
+          from pathlib import Path
+
+          glue = Path(sys.argv[1])
+          source = glue.read_text()
+          old = (
+              "        std::thread::spawn(move || {\n"
+              "            let activity: *mut ndk_sys::ANativeActivity = activity_ptr as *mut _;\n"
+              "            rust_glue_entry(rust_glue, activity, main_looper);\n"
+              "        });"
+          )
+          new = (
+              "        std::thread::Builder::new()\n"
+              "            .stack_size(4 * 1024 * 1024)\n"
+              "            .spawn(move || {\n"
+              "            let activity: *mut ndk_sys::ANativeActivity = activity_ptr as *mut _;\n"
+              "            rust_glue_entry(rust_glue, activity, main_looper);\n"
+              "        })\n"
+              '        .expect("Failed to spawn android_main thread");'
+          )
+          count = source.count(old)
+          assert count == 1, f"expected exactly 1 thread::spawn block in {glue}, found {count}"
+          glue.write_text(source.replace(old, new, 1))
+          PY
             echo "Patched $GLUE_RS"
             # Show the changed lines
             grep -n "thread::Builder\|thread::spawn\|stack_size\|expect" "$GLUE_RS" | head -10

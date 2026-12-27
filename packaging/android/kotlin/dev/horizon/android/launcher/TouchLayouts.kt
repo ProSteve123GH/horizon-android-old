@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
@@ -47,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -202,7 +202,7 @@ fun TouchLayoutsSheet(
                     stringResource(R.string.touch_hint),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 8.dp),
+                    modifier = Modifier.padding(bottom = HorizonSpacing.sm),
                 )
             }
             current.selectedName?.let { name ->
@@ -212,7 +212,7 @@ fun TouchLayoutsSheet(
                         stringResource(R.string.touch_active, name),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(bottom = 4.dp),
+                        modifier = Modifier.padding(bottom = HorizonSpacing.xs),
                     )
                 }
             }
@@ -227,7 +227,7 @@ fun TouchLayoutsSheet(
                         shown.orEmpty(),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(bottom = 4.dp),
+                        modifier = Modifier.padding(bottom = HorizonSpacing.xs),
                     )
                 }
             }
@@ -257,11 +257,11 @@ fun TouchLayoutsSheet(
                 Box(
                     Modifier
                         .then(if (reduced) Modifier else Modifier.animateItem())
-                        .padding(bottom = 4.dp),
+                        .padding(bottom = HorizonSpacing.xs),
                 ) {
                     ProfileCard(
                         profile = profile,
-                        shape = RoundedCornerShape(20.dp),
+                        shape = HorizonShapeTokens.panel,
                         onApply = {
                             applyError = null
                             applying = profile
@@ -278,13 +278,16 @@ fun TouchLayoutsSheet(
                 }
             }
             item(key = "tools") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(HorizonSpacing.sm)) {
                     OutlinedButton(
                         onClick = { touchPicker.launch(arrayOf("application/json", "*/*")) },
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = HorizonSpacing.sm)
+                            .heightIn(min = HorizonSizes.touch),
                     ) {
                         Icon(Icons.Rounded.ContentCopy, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(HorizonSpacing.sm))
                         Text(stringResource(R.string.touch_import))
                     }
                     val draftProfile = current.profiles.firstOrNull { it.selected }
@@ -292,10 +295,10 @@ fun TouchLayoutsSheet(
                     if (draftProfile != null) {
                         OutlinedButton(
                             onClick = { onEdit(draftProfile.id) },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = HorizonSizes.touch),
                         ) {
                             Icon(Icons.Rounded.Edit, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
+                            Spacer(Modifier.width(HorizonSpacing.sm))
                             Text(stringResource(R.string.touch_editor))
                         }
                     }
@@ -304,10 +307,13 @@ fun TouchLayoutsSheet(
             item(key = "reset") {
                 OutlinedButton(
                     onClick = { resetting = true },
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 48.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = HorizonSpacing.md)
+                        .heightIn(min = HorizonSizes.touch),
                 ) {
                     Icon(Icons.Rounded.RestartAlt, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(HorizonSpacing.sm))
                     Text(stringResource(R.string.touch_reset))
                 }
             }
@@ -316,7 +322,11 @@ fun TouchLayoutsSheet(
                     stringResource(R.string.touch_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 8.dp, top = 8.dp, end = 8.dp),
+                    modifier = Modifier.padding(
+                        start = HorizonSpacing.sm,
+                        top = HorizonSpacing.sm,
+                        end = HorizonSpacing.sm,
+                    ),
                 )
             }
         }
@@ -334,14 +344,14 @@ fun TouchLayoutsSheet(
                             Modifier
                                 .fillMaxWidth()
                                 .height(220.dp)
-                                .padding(bottom = 10.dp),
+                                .padding(bottom = HorizonSpacing.sm),
                         )
                     } else {
                         Text(
                             stringResource(R.string.touch_apply_unreadable),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(bottom = 10.dp),
+                            modifier = Modifier.padding(bottom = HorizonSpacing.sm),
                         )
                     }
                     Text(
@@ -354,7 +364,7 @@ fun TouchLayoutsSheet(
                             it,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(top = 10.dp),
+                            modifier = Modifier.padding(top = HorizonSpacing.sm),
                         )
                     }
                 }
@@ -443,7 +453,7 @@ fun TouchLayoutsSheet(
 @Composable
 private fun ProfileCard(
     profile: TouchProfile,
-    shape: RoundedCornerShape,
+    shape: Shape,
     onApply: () -> Unit,
     onRename: () -> Unit,
     onSave: () -> Unit,
@@ -455,25 +465,25 @@ private fun ProfileCard(
     val colors = MaterialTheme.colorScheme
     Surface(
         shape = shape,
-        color = if (profile.selected) colors.secondaryContainer else colors.surfaceContainer,
+        color = if (profile.selected) colors.primaryContainer else colors.surfaceContainerLow,
         onClick = onApply,
     ) {
-        Column(Modifier.padding(14.dp)) {
+        Column(Modifier.padding(HorizonSpacing.lg)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
-                    modifier = Modifier.size(40.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (profile.selected) colors.primary else colors.surfaceContainerHighest,
+                    modifier = Modifier.size(HorizonSizes.iconTile),
+                    shape = HorizonShapeTokens.iconTile,
+                    color = if (profile.selected) colors.secondaryContainer else colors.surfaceContainerHigh,
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         if (profile.selected) {
-                            Icon(Icons.Rounded.Check, null, tint = colors.onPrimary)
+                            Icon(Icons.Rounded.Check, null, tint = colors.onSecondaryContainer)
                         } else {
                             Icon(Icons.Rounded.TouchApp, null, tint = colors.onSurfaceVariant)
                         }
                     }
                 }
-                Column(Modifier.padding(start = 14.dp).weight(1f)) {
+                Column(Modifier.padding(start = HorizonSpacing.md).weight(1f)) {
                     Text(
                         profile.name,
                         style = MaterialTheme.typography.titleMedium,
@@ -488,7 +498,7 @@ private fun ProfileCard(
                             stringResource(R.string.touch_tap_to_apply)
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
+                        color = if (profile.selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
                     )
                 }
                 Box {
@@ -524,7 +534,7 @@ private fun ProfileCard(
                     }
                 }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(HorizonSpacing.sm))
             if (profile.valid) {
                 TouchPreview(
                     profile.snapshot,

@@ -2,9 +2,16 @@
 
 This repository is an unofficial Android fork of
 [Vasysik/horizon-android](https://github.com/Vasysik/horizon-android), which in
-turn packages the Rust [Horizon engine](https://github.com/ludovic111/horizon).
+turn packages the Rust [Horizon engine](https://github.com/horizon-rust/horizon).
 The fork keeps upstream authorship and history. It does not replace the
 upstream repository and does not publish GitHub Releases automatically.
+
+## Lineage
+
+Horizon Android continues the Android packaging of
+[Vasysik/horizon-android](https://github.com/Vasysik/horizon-android) with its
+upstream authorship and history preserved. The engine it packages is
+[horizon-rust/horizon](https://github.com/horizon-rust/horizon).
 
 ## What this fork adds
 
@@ -44,6 +51,33 @@ harnesses still use now live in `packaging/android/test-support/launcher-logic/`
 the Compose launcher is the only launcher. The game itself always runs as a
 client of the server thread or a remote server; the Compose launcher does not
 change that architecture.
+
+## 2026-12-23: Horizon Deck launcher overhaul
+
+`dev/android-launcher-overhaul` carries the Horizon Deck redesign of the Compose
+launcher on top of the merged PR #56 work. Its commits are on that branch and are
+pending merge to `android`; `android` itself does not have them yet.
+
+- The launcher uses shared tokens in `Design.kt`: `HorizonSpacing`, `HorizonSizes`
+  (touch, row, hero and icon targets, page and sheet max widths),
+  `HorizonElevation` (flat, raised, overlay) and `HorizonMotion`. Flat tonal
+  surfaces replace heavy shadows, and the shell, Play dashboard, content and
+  gallery screens and settings pages were reorganized around them.
+- The full-screen touch layout editor draws on an opaque surface, so it no longer
+  overlaps the Settings page behind it.
+- The storage dialog keeps the recommended action in front when the shared folder
+  already has files, shows a percentage while files move, labels each backup with
+  a friendly date beside its raw name, and explains the all-files access request
+  in one line.
+- Snackbars on Play sit above the pinned Play action; content screens distinguish
+  loading from an empty result; light-theme container colours have more contrast;
+  and Settings About omits blank Engine and Built lines.
+- The mod registry index is fetched from Horizon's signed list at
+  dl.playhorizon.dev/dist/registry.json, which pins the index by SHA-256, with the
+  legacy horizon-rust.github.io/horizon-mods list as fallback. Mod file URLs still
+  come from the index itself (currently GitHub release assets), so
+  dl.playhorizon.dev does not host the mod files. The registry repository moved
+  to gitlab.com/horizon-rust/horizon-mods.
 
 ## Package and signing identity
 

@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.Log
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -26,25 +27,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Photo
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Wallpaper
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,12 +49,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.horizon.android.R
 import kotlinx.coroutines.Dispatchers
@@ -106,7 +102,6 @@ fun LauncherBackground(appearance: LauncherAppearance) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppearanceSheet(
     appearance: LauncherAppearance,
@@ -142,159 +137,169 @@ fun AppearanceSheet(
         )
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    HorizonSheet(
+        title = stringResource(R.string.appearance_title),
+        subtitle = stringResource(R.string.appearance_changes_apply),
+        onDismiss = onDismiss,
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                stringResource(R.string.appearance_title),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                "Changes apply immediately and are saved for the launcher.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            Spacer(Modifier.height(8.dp))
-            Text(
-                stringResource(R.string.appearance_theme),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            val themeIndex = themes.indexOfFirst { it.key == current.theme }.coerceAtLeast(0)
-            HorizonSegmented(
-                options = themes.map { it.label },
-                selected = themeIndex,
-                onSelect = { index ->
-                    themes.getOrNull(index)?.let { applyAction("appearance_theme", it.key) }
-                },
-            )
-
-            Spacer(Modifier.height(8.dp))
-            Text("Accent color", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(
-                "Text and controls keep a contrast-checked color pair.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+        item(key = "theme") {
+            Column(
+                Modifier.fillMaxWidth().padding(bottom = HorizonSpacing.xl),
+                verticalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
             ) {
-                current.accents.forEach { accent ->
-                    FilterChip(
-                        selected = current.accent == accent.key,
-                        onClick = { applyAction("appearance_accent", accent.key) },
-                        label = { Text(accent.label) },
-                        leadingIcon = {
-                            AccentDot(accent, selected = current.accent == accent.key)
+                HorizonSectionHeader(stringResource(R.string.appearance_theme))
+                val themeIndex = themes.indexOfFirst { it.key == current.theme }.coerceAtLeast(0)
+                HorizonSegmented(
+                    options = themes.map { it.label },
+                    selected = themeIndex,
+                    onSelect = { index ->
+                        themes.getOrNull(index)?.let { applyAction("appearance_theme", it.key) }
+                    },
+                )
+            }
+        }
+
+        item(key = "accent") {
+            Column(Modifier.fillMaxWidth().padding(bottom = HorizonSpacing.xl)) {
+                HorizonSectionHeader(stringResource(R.string.appearance_accent))
+                Text(
+                    stringResource(R.string.appearance_accent_contrast),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = HorizonSpacing.md),
+                )
+                val colors = MaterialTheme.colorScheme
+                val accentScroll = rememberScrollState()
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .drawWithContent {
+                            drawContent()
+                            // Edge fade hinting at the chips past the right edge.
+                            if (accentScroll.canScrollForward) {
+                                val w = HorizonSpacing.xxl.toPx()
+                                drawRect(
+                                    brush = Brush.horizontalGradient(
+                                        listOf(Color.Transparent, colors.surfaceContainerLow),
+                                    ),
+                                    topLeft = Offset(size.width - w, 0f),
+                                    size = Size(w, size.height),
+                                )
+                            }
                         },
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(accentScroll),
+                        horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
+                    ) {
+                        current.accents.forEach { accent ->
+                            val selected = current.accent == accent.key
+                            FilterChip(
+                                selected = selected,
+                                onClick = { applyAction("appearance_accent", accent.key) },
+                                label = { Text(accent.label, maxLines = 1) },
+                                leadingIcon = { AccentDot(accent, selected = selected) },
+                                shape = HorizonShapeTokens.chip,
+                                modifier = Modifier.heightIn(min = HorizonSizes.touch),
+                            )
+                        }
+                    }
+                }
+                if (current.accents.isEmpty()) {
+                    Text(
+                        stringResource(R.string.appearance_accents_unavailable),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = HorizonSpacing.sm),
                     )
                 }
             }
-            if (current.accents.isEmpty()) {
-                Text(
-                    "Accent choices are unavailable. Reopen the launcher to retry.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
+        }
 
-            Spacer(Modifier.height(8.dp))
-            Text("Background", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            BackgroundPreview(current)
-            if (current.backgroundMissing) {
+        item(key = "background") {
+            Column(Modifier.fillMaxWidth().padding(bottom = HorizonSpacing.xl)) {
+                HorizonSectionHeader(stringResource(R.string.appearance_background))
+                BackgroundPreview(current)
                 Text(
-                    "The saved image is missing or inaccessible. Horizon is using the default background.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
+                    when {
+                        current.backgroundMissing ->
+                            stringResource(R.string.appearance_background_missing)
+                        current.hasCustomBackground ->
+                            stringResource(R.string.appearance_background_private)
+                        else ->
+                            stringResource(R.string.appearance_background_follows_theme)
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (current.backgroundMissing) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.padding(top = HorizonSpacing.sm, bottom = HorizonSpacing.md),
                 )
-            } else if (current.hasCustomBackground) {
-                Text(
-                    "A private copy is stored for the launcher, so moving the original does not break it.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                Text(
-                    "The default background follows the active theme.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                FilledTonalButton(
+                    onClick = onChooseBackground,
+                    enabled = !importing,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = HorizonSizes.touch),
+                ) {
+                    Icon(Icons.Rounded.Wallpaper, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(HorizonSpacing.sm))
+                    Text(
+                        stringResource(
+                            if (importing) R.string.appearance_importing else R.string.appearance_choose_image,
+                        ),
+                    )
+                }
+                Spacer(Modifier.height(HorizonSpacing.sm))
+                OutlinedButton(
+                    onClick = { applyAction("appearance_background_reset") },
+                    enabled = !importing && (current.hasCustomBackground || current.backgroundMissing),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = HorizonSizes.touch),
+                ) {
+                    Text(stringResource(R.string.appearance_use_default_background))
+                }
+                if (importing) {
+                    Text(
+                        stringResource(R.string.appearance_reading_image),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = HorizonSpacing.sm),
+                    )
+                }
             }
-            FilledTonalButton(
-                onClick = onChooseBackground,
-                enabled = !importing,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-                Icon(Icons.Rounded.Wallpaper, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(if (importing) "Importing image…" else "Choose image")
-            }
-            OutlinedButton(
-                onClick = { applyAction("appearance_background_reset") },
-                enabled = !importing && (current.hasCustomBackground || current.backgroundMissing),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-                Text("Use default background")
-            }
-            if (importing) {
-                Text(
-                    "Reading the selected image and storing a private copy.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        }
 
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(8.dp))
+        item(key = "reset") {
             OutlinedButton(
                 onClick = { confirmReset = true },
                 enabled = !importing,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = HorizonSizes.touch),
             ) {
                 Icon(Icons.Rounded.RestartAlt, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Reset appearance to defaults")
+                Spacer(Modifier.width(HorizonSpacing.sm))
+                Text(stringResource(R.string.appearance_reset))
             }
+        }
+
+        item(key = "error") {
             (pickerError ?: actionError)?.let { message ->
-                Text(
-                    message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
+                Box(Modifier.padding(top = HorizonSpacing.md)) {
+                    HorizonErrorBanner(message)
+                }
             }
         }
     }
 
     if (confirmReset) {
-        AlertDialog(
-            onDismissRequest = { confirmReset = false },
-            title = { Text("Reset launcher appearance?") },
-            text = {
-                Text("Theme, accent color and the custom background will return to their defaults.")
+        HorizonConfirmDialog(
+            title = stringResource(R.string.appearance_reset_title),
+            body = stringResource(R.string.appearance_reset_body),
+            confirmLabel = stringResource(R.string.appearance_reset_confirm),
+            onConfirm = {
+                confirmReset = false
+                applyAction("appearance_reset")
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmReset = false
-                    applyAction("appearance_reset")
-                }) {
-                    Text("Reset")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmReset = false }) { Text("Cancel") }
-            },
+            onDismiss = { confirmReset = false },
         )
     }
 }
@@ -348,74 +353,100 @@ private fun BackgroundPreview(appearance: LauncherAppearance) {
             withContext(Dispatchers.IO) { decodeBackground(path, 640) }
         }
     }
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(148.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer),
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = HorizonShapeTokens.hero,
+        color = colors.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        AnimatedContent(
-            targetState = bitmap,
-            transitionSpec = {
-                if (reduced) {
-                    fadeIn(tween(100)) togetherWith fadeOut(tween(90))
-                } else {
-                    fadeIn(tween(200)) togetherWith fadeOut(tween(150))
-                }
-            },
-            label = "backgroundPreview",
-        ) { image ->
-            if (image != null) {
-                Image(
-                    bitmap = image.asImageBitmap(),
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                )
-                Box(
-                    Modifier.fillMaxSize().background(
-                        Brush.verticalGradient(
-                            listOf(Color.Transparent, MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)),
+        Box(Modifier.fillMaxWidth().height(if (path == null) 120.dp else 180.dp)) {
+            AnimatedContent(
+                targetState = bitmap,
+                transitionSpec = {
+                    if (reduced) {
+                        fadeIn(tween(100)) togetherWith fadeOut(tween(90))
+                    } else {
+                        fadeIn(tween(HorizonMotion.ShortIn)) togetherWith
+                            fadeOut(tween(HorizonMotion.ShortOut))
+                    }
+                },
+                label = "backgroundPreview",
+            ) { image ->
+                if (image != null) {
+                    Image(
+                        bitmap = image.asImageBitmap(),
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                    Box(
+                        Modifier.fillMaxSize().background(
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, colors.surface.copy(alpha = 0.72f)),
+                            ),
                         ),
-                    ),
-                )
-            } else {
-                Column(
-                    Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Icon(
-                        if (appearance.backgroundMissing) Icons.Rounded.Wallpaper else Icons.Rounded.Photo,
-                        null,
-                        Modifier.size(36.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        if (appearance.backgroundMissing) "Saved image unavailable" else "Horizon default",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                } else {
+                    Column(
+                        Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Surface(
+                            shape = HorizonShapeTokens.iconTile,
+                            color = colors.secondaryContainer,
+                            contentColor = colors.onSecondaryContainer,
+                            modifier = Modifier.size(HorizonSizes.iconTileWide),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    if (appearance.backgroundMissing) {
+                                        Icons.Rounded.Wallpaper
+                                    } else {
+                                        Icons.Rounded.Photo
+                                    },
+                                    null,
+                                    Modifier.size(24.dp),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(HorizonSpacing.sm))
+                        Text(
+                            stringResource(
+                                if (appearance.backgroundMissing) {
+                                    R.string.appearance_saved_image_unavailable
+                                } else {
+                                    R.string.appearance_default_name
+                                },
+                            ),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
                 }
             }
+            Surface(
+                shape = HorizonShapeTokens.badge,
+                color = colors.secondaryContainer,
+                contentColor = colors.onSecondaryContainer,
+                modifier = Modifier.align(Alignment.TopEnd).padding(HorizonSpacing.md),
+            ) {
+                Text(
+                    stringResource(
+                        when {
+                            appearance.backgroundMissing -> R.string.appearance_state_missing
+                            appearance.hasCustomBackground -> R.string.appearance_state_custom
+                            else -> R.string.appearance_state_default
+                        },
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(
+                        horizontal = HorizonSpacing.sm,
+                        vertical = HorizonSpacing.xs,
+                    ),
+                )
+            }
         }
-        Text(
-            when {
-                appearance.backgroundMissing -> "Missing"
-                appearance.hasCustomBackground -> "Custom"
-                else -> "Default"
-            },
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(12.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.82f))
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-        )
     }
 }
 
@@ -440,47 +471,72 @@ private fun decodeBackground(path: String, maxDimension: Int): Bitmap? {
  * owns this bounded copy, so a later move/delete of the original cannot break
  * the launcher and decoding never allocates the original image at full size.
  */
+/** * Copy and downscale a picked image while the picker is still fresh. The app * owns this bounded copy, so a later move/delete of the original cannot break * the launcher and decoding never allocates the original image at full size. * * The picked stream is opened once and copied to a partial file; bounds and * the sampled bitmap are then decoded from that file, so content providers * are only ever opened a single time. *//**
+ * Copy and downscale a picked image while the picker is still fresh. The app
+ * owns this bounded copy, so a later move/delete of the original cannot break
+ * the launcher and decoding never allocates the original image at full size.
+ *
+ * The picked stream is opened once and copied to a partial file; bounds and
+ * the sampled bitmap are then decoded from that file, so content providers
+ * are only ever opened a single time.
+ */
 suspend fun importLauncherBackground(context: Context, uri: Uri): Result<Unit> =
     withContext(Dispatchers.IO) {
         val partial = File(context.filesDir, "launcher-background.partial")
+        val jpg = File(context.filesDir, "launcher-background.jpg")
+        val tmp = File(context.filesDir, "launcher-background.tmp")
         runCatching {
             val resolver = context.contentResolver
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            resolver.openInputStream(uri)?.use {
-                BitmapFactory.decodeStream(it, null, bounds)
-            } ?: error("The selected image could not be opened")
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            // One open of the picked URI: copy it (max 64 MiB), then decode from the file.
+            val input = resolver.openInputStream(uri) ?: error("The selected image could not be opened")
+            try {
+                partial.outputStream().buffered().use { out ->
+                    val buf = ByteArray(1 shl 16)
+                    var total = 0L
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        out.write(buf, 0, n)
+                        total += n
+                        if (total > (1L shl 26)) error("The selected image is too large")
+                    }
+                }
+            } finally {
+                runCatching { input.close() }
+            }
+            if (partial.length() <= 0) error("The selected file is empty")
+
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(partial.path, boundsOpts)
+            if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) {
                 error("The selected file is not a supported image")
             }
-
             var sample = 1
-            while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) {
+            while (boundsOpts.outWidth / sample > 1600 || boundsOpts.outHeight / sample > 1600) {
                 sample *= 2
                 if (sample > 1 shl 14) error("The selected image is too large")
             }
-            val options = BitmapFactory.Options().apply {
+            val decodeOpts = BitmapFactory.Options().apply {
                 inSampleSize = sample
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
-            val bitmap = resolver.openInputStream(uri)?.use {
-                BitmapFactory.decodeStream(it, null, options)
-            } ?: error("The selected image could not be decoded")
+            val bitmap = BitmapFactory.decodeFile(partial.path, decodeOpts)
+                ?: error("The selected image could not be decoded")
             try {
-                partial.outputStream().buffered().use { output ->
-                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, output)) {
+                tmp.outputStream().buffered().use { out ->
+                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)) {
                         error("The selected image could not be saved")
                     }
                 }
-                Files.move(
-                    partial.toPath(),
-                    File(context.filesDir, "launcher-background.jpg").toPath(),
-                    StandardCopyOption.REPLACE_EXISTING,
-                )
-                Unit
+                Files.move(tmp.toPath(), jpg.toPath(), StandardCopyOption.REPLACE_EXISTING)
             } finally {
                 bitmap.recycle()
             }
-        }.onFailure {
+            partial.delete()
+            Unit
+        }.onFailure { e ->
+            Log.e("Horizon", "background import failed", e)
+            tmp.delete()
             partial.delete()
         }
     }

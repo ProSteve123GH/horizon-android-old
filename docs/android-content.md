@@ -46,6 +46,18 @@ Successful imports and catalog installs in the launcher open Installed with the
 matching group expanded. Errors and cancellation keep the current page. Import
 results appear in the status line; progress and conflict dialogs use the bundled font.
 
+The Horizon catalog is read from the registry's index, which the launcher
+discovers through the registry list at
+`https://dl.playhorizon.dev/dist/registry.json`; if the list cannot be used it
+falls back to the legacy index at
+`https://horizon-rust.github.io/horizon-mods/index.json`. The list pins the
+index by SHA-256 and size, and the index is fetched from
+`https://dl.playhorizon.dev/mods/objects/<sha256>`. The list is signed; this
+build checks the pin and the per-file hash/signature checks in the index, not
+the list's signature yet. File downloads still use the URLs the index lists
+(GitHub release assets today). `HORIZON_MOD_INDEX` keeps overriding the index
+location for testing.
+
 Catalog searches run separately from installation jobs, so switching tabs does
 not wait for a network response. At most one search runs at once; rapid changes
 replace the pending request, and replies for an old tab cannot replace the current

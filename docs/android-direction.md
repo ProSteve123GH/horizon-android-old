@@ -1,9 +1,15 @@
 # Android architecture and compatibility
 
 Horizon Android adds native packaging, installation, touch input and Android
-platform integration to [Horizon's Rust engine](https://github.com/ludovic111/horizon).
+platform integration to [Horizon's Rust engine](https://github.com/horizon-rust/horizon).
 World simulation, the renderer, Java protocol and shared menus remain upstream
 components. [Integration records](android-upstream.json) identify reviewed merges.
+
+Horizon Android continues the Android packaging of
+[Vasysik/horizon-android](https://github.com/Vasysik/horizon-android) with its
+upstream authorship and history preserved. The engine it packages is
+[horizon-rust/horizon](https://github.com/horizon-rust/horizon); see
+[the fork notes](android-fork.md) for lineage and the launcher changes.
 
 ## Compatibility
 

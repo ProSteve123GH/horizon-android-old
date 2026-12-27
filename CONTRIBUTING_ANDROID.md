@@ -4,6 +4,31 @@ This is an unofficial Android fork of Horizon. Start with small changes and keep
 the upstream attribution and history intact. Read [CONTRIBUTING.md](CONTRIBUTING.md)
 and [AGENTS.md](AGENTS.md) for the engine's rules.
 
+## Lineage and branches
+
+Horizon Android continues [Vasysik/horizon-android](https://github.com/Vasysik/horizon-android),
+which packages the [Horizon engine](https://github.com/horizon-rust/horizon);
+upstream authorship and history stay intact. Ordinary Android work targets
+the `android` branch. Larger efforts can use a `dev/...` branch (the launcher
+overhaul was developed on `dev/android-launcher-overhaul`) and merge back into
+`android` once reviewed.
+
+## Built-in addresses
+
+Horizon contacts a few outside services that vanilla does not. Put a new
+Horizon service URL or host in `crates/horizon-addresses` (the Horizon layer's
+one address list) rather than in a screen, a launcher page or engine code.
+`tools/check_addresses.py` scans shipped Rust for hosts and fails when one
+appears outside the places `tools/addresses.json` allows; vanilla's own
+endpoints are listed there separately.
+
+## Documentation
+
+When behaviour changes, update the current guide in `docs/` that describes
+it. Dated release and review notes (`docs/android-0.7.*.md`,
+`docs/android-upstream-review-*.md`) are historical records: do not rewrite
+them; add a pointer that says what supersedes them instead.
+
 Useful contributions include touch input, Android lifecycle/save recovery,
 accessibility, native hardware controllers, resource import/export and profiling
 on real phones. For rendering or performance reports, include the phone, Android

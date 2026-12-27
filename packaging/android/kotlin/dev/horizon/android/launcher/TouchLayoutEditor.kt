@@ -9,6 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,7 +30,6 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,7 +43,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -223,7 +226,7 @@ fun TouchLayoutEditor(profileId: String, onDismiss: () -> Unit) {
     )
     Column(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
     ) {
         HorizonTopBar(
             title = if (profileName.isBlank()) {
@@ -243,7 +246,7 @@ fun TouchLayoutEditor(profileId: String, onDismiss: () -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = HorizonSpacing.lg)
                 .pointerInput(rowIndex) {
                     detectDragGestures(
                         onDragStart = { offset ->
@@ -327,26 +330,48 @@ fun TouchLayoutEditor(profileId: String, onDismiss: () -> Unit) {
                 .fillMaxWidth()
                 .heightIn(max = 260.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = HorizonSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
         ) {
-            HorizontalDivider()
+            Spacer(Modifier.height(HorizonSpacing.xs))
             val rowLength = row()?.length() ?: 0
             if (rowLength > 0) {
                 Text(
                     stringResource(R.string.touch_select_control),
                     style = MaterialTheme.typography.titleSmall,
                 )
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                val chipScroll = rememberScrollState()
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .drawWithContent {
+                            drawContent()
+                            // Edge fade hinting at the chips past the right edge, sized to the row.
+                            if (chipScroll.canScrollForward) {
+                                val w = HorizonSpacing.xxl.toPx()
+                                drawRect(
+                                    brush = Brush.horizontalGradient(
+                                        listOf(Color.Transparent, colors.surface),
+                                    ),
+                                    topLeft = Offset(size.width - w, 0f),
+                                    size = Size(w, size.height),
+                                )
+                            }
+                        },
                 ) {
-                    for (index in 0 until minOf(rowLength, controlNames.size)) {
-                        FilterChip(
-                            selected = selected == index,
-                            onClick = { selected = index },
-                            label = { Text(controlNames[index]) },
-                        )
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(chipScroll),
+                        horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
+                    ) {
+                        for (index in 0 until minOf(rowLength, controlNames.size)) {
+                            FilterChip(
+                                selected = selected == index,
+                                onClick = { selected = index },
+                                label = { Text(controlNames[index]) },
+                                shape = HorizonShapeTokens.chip,
+                                modifier = Modifier.heightIn(min = HorizonSizes.touch),
+                            )
+                        }
                     }
                 }
             }
@@ -361,7 +386,7 @@ fun TouchLayoutEditor(profileId: String, onDismiss: () -> Unit) {
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.xs),
                 ) {
                     IconButton(onClick = { nudge(-0.01, 0.0) }) {
                         Icon(
@@ -391,16 +416,16 @@ fun TouchLayoutEditor(profileId: String, onDismiss: () -> Unit) {
             } else {
                 Text(dragHint, style = MaterialTheme.typography.bodyMedium)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.sm)) {
                 Button(
                     onClick = { save() },
                     enabled = current != null,
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = HorizonSizes.touch),
                 ) { Text(stringResource(R.string.touch_save_layout)) }
                 OutlinedButton(
                     onClick = { if (selected >= 0) toggleVisibility(selected) },
                     enabled = selected >= 0,
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = HorizonSizes.touch),
                 ) { Text(stringResource(R.string.touch_toggle_visibility)) }
             }
             Text(
@@ -410,7 +435,7 @@ fun TouchLayoutEditor(profileId: String, onDismiss: () -> Unit) {
             )
             status?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
             error?.let { HorizonErrorBanner(it, dismiss = { error = null }) }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(HorizonSpacing.xs))
         }
     }
 

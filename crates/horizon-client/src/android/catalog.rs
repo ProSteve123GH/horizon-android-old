@@ -378,6 +378,9 @@ impl Catalog {
     pub fn busy(&self) -> bool {
         self.worker.is_some()
     }
+    pub fn searching(&self) -> bool {
+        self.search_worker.is_some()
+    }
     pub fn download_label(&self, project: &Project) -> Option<String> {
         if self
             .downloading

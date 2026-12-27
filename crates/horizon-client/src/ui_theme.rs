@@ -803,6 +803,8 @@ const BOOT_GLOW: u32 = 0x5AB4FF;
 /// `onSurface` wordmark and `onSurfaceVariant` console lines.
 const BOOT_TEXT: u32 = color::hex(0xF5F2FC, 255);
 const BOOT_LOG: u32 = color::hex(0xCAC4D0, 255);
+/// The boot screen accent colour used for the H-mark crossbar.
+const BOOT_ACCENT: u32 = color::hex(0xCFBCFF, 255);
 
 /// When the first boot frame was drawn: the animation's clock.
 static BOOT_START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
@@ -848,19 +850,55 @@ fn draw_boot_at(atlas: &HudAtlas, batch: &mut HudBatch, t: f32) {
     let mut ui = Ui::new(atlas, batch, (0.0, 0.0));
     let size = (ui.w / 16.0).clamp(display(), 96.0);
     let small = (size * 0.25).clamp(micro(), 18.0);
-    let block = size * 1.45 + small * 0.6 + small * 1.5;
-    let top = (ui.h - block) / 2.0;
+    let platform_line = if cfg!(target_os = "android") {
+        "Android"
+    } else {
+        "Rust based minecraft client"
+    };
     let word = "Horizon";
-    let left = (ui.w - ui.measure(Face::SemiBold, size, word)) / 2.0;
+    let title_w = ui.measure(Face::SemiBold, size, word);
+    let sub_w = ui.measure(Face::Mono, small, platform_line);
+    // H-mark size from the 16-unit design, scaled by the title font size.
+    let mark = size * 0.9;
+    let gap = size * 0.28;
+    let text_w = title_w.max(sub_w);
+    let block_w = mark + gap + text_w;
+    let left = (ui.w - block_w) / 2.0;
+    let title_x = left + mark + gap;
+    let block = size * 1.45 + small * 0.6 + small * 1.5;
+    let top = (ui.h - block) / 2.0 - small * 0.8;
     let d = ui.density;
     let fill = |ui: &mut Ui, x: f32, y: f32, w: f32, h: f32, c: u32| {
         ui.raw_fill(x * d, y * d, (x + w) * d, (y + h) * d, c)
     };
+    // The H mark: two stems and an accent crossbar, 16 units wide.
+    let u = mark / 16.0;
+    let h_x = left;
+    let h_y = top + (size * 1.45 - mark) / 2.0;
+    fill(&mut ui, h_x + 4.0 * u, h_y + 3.0 * u, 2.0 * u, 4.0 * u, BOOT_TEXT);
+    fill(
+        &mut ui,
+        h_x + 4.0 * u,
+        h_y + 8.0 * u,
+        2.0 * u,
+        4.0 * u,
+        color::hex(0xF5F2FC, 92),
+    );
+    fill(&mut ui, h_x + 10.0 * u, h_y + 3.0 * u, 2.0 * u, 4.0 * u, BOOT_TEXT);
+    fill(
+        &mut ui,
+        h_x + 10.0 * u,
+        h_y + 8.0 * u,
+        2.0 * u,
+        4.0 * u,
+        color::hex(0xF5F2FC, 92),
+    );
+    fill(&mut ui, h_x + 1.0 * u, h_y + 7.0 * u, 14.0 * u, 1.0 * u, BOOT_ACCENT);
     // Sparks drifting up around the wordmark while it decodes.
     let sparks = 1.0 - smooth(1.2, 2.0, t);
     if sparks > 0.0 {
         for k in 0..18u32 {
-            let x = ui.w / 2.0 + (noise(k, 1) - 0.5) * size * 5.0;
+            let x = title_x + title_w / 2.0 + (noise(k, 1) - 0.5) * size * 5.0;
             let y = top + size * 0.7 + (noise(k, 2) - 0.5) * size * 1.6 - t * size * 0.25;
             let twinkle = 0.5 + 0.5 * (t * 9.0 + noise(k, 3) * 6.3).sin();
             let a = sparks * smooth(0.1, 0.4, t) * twinkle;
@@ -869,7 +907,7 @@ fn draw_boot_at(atlas: &HudAtlas, batch: &mut HudBatch, t: f32) {
         }
     }
     for (i, ch) in word.char_indices() {
-        let x = left + ui.measure(Face::SemiBold, size, &word[..i]);
+        let x = title_x + ui.measure(Face::SemiBold, size, &word[..i]);
         let w = ui.measure(Face::SemiBold, size, &word[i..i + ch.len_utf8()]);
         let n = i as u32;
         let shows = 0.08 * n as f32;
@@ -928,15 +966,42 @@ fn draw_boot_at(atlas: &HudAtlas, batch: &mut HudBatch, t: f32) {
     }
     let tag = smooth(1.3, 1.9, t);
     if tag > 0.0 {
-        ui.text_centered(
+        ui.text(
             Face::Mono,
             small,
-            ui.w / 2.0,
+            title_x,
             top + size * 1.45 + small * 0.6,
             alpha(mix(BOOT_GLOW, BOOT_LOG, tag), tag),
-            "Rust based minecraft client",
+            platform_line,
         );
     }
+    // The "The Game is Starting" pill below the brand block.
+    let pill_text = "The Game is Starting";
+    let pill_size = small * 1.1;
+    let tw = ui.measure(Face::SemiBold, pill_size, pill_text);
+    let icon_r = pill_size * 0.5;
+    let icon_gap = pill_size * 0.45;
+    let side = pill_size * 1.2;
+    let pill_w = side + icon_r * 2.0 + icon_gap + tw + side;
+    let pill_h = pill_size * 2.2;
+    let pill_x = (ui.w - pill_w) / 2.0;
+    let pill_y = top + block + pill_size * 0.8;
+    let pill_fill = color::hex(0xE8DEF8, 255);
+    ui.rounded(pill_x, pill_y, pill_w, pill_h, pill_h / 2.0, pill_fill);
+    let dark = color::hex(0x1D192B, 255);
+    let sx = pill_x + side + icon_r;
+    let sy = pill_y + pill_h / 2.0;
+    for step in 0..7 {
+        let tt = (step as f32 + 0.5) / 7.0 * 2.0 - 1.0;
+        let half = (1.0 - tt.abs()) * icon_r * 0.25;
+        let y = sy + tt * icon_r;
+        fill(&mut ui, sx - half, y - 0.5, half * 2.0, 1.0, dark);
+        let x = sx + tt * icon_r;
+        fill(&mut ui, x - 0.5, sy - half, 1.0, half * 2.0, dark);
+    }
+    let text_x = sx + icon_r * 2.0 + icon_gap;
+    let text_y = pill_y + (pill_h - pill_size) / 2.0;
+    ui.text(Face::SemiBold, pill_size, text_x, text_y, dark, pill_text);
     ui.finish();
 }
 

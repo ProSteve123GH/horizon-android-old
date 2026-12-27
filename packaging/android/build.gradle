@@ -14,8 +14,10 @@ android {
         manifestPlaceholders = [appLabel: applicationIdValue.endsWith('.dev') ? 'Horizon Android Dev' : 'Horizon Android']
         minSdk providers.gradleProperty('minSdk').getOrElse('28').toInteger()
         targetSdk 35
-        versionCode providers.gradleProperty('devVersionCode').getOrElse('29').toInteger()
-        versionName '0.7.7' + (providers.gradleProperty('devVersionCode').isPresent() ? '-dev.' + providers.gradleProperty('devBuild').get() : '')
+        // Horizon Android product version, MAJOR.MINOR.PATCH: 1.0.0 = major release;
+        // middle = major update; last = hotfix. versionCode only ever grows.
+        versionCode providers.gradleProperty('devVersionCode').getOrElse('100').toInteger()
+        versionName '1.0.0' + (providers.gradleProperty('devVersionCode').isPresent() ? '-dev.' + providers.gradleProperty('devBuild').get() : '')
         ndk { abiFilters providers.gradleProperty('abi').get() }
     }
     signingConfigs {

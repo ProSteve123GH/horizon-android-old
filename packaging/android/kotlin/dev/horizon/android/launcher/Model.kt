@@ -113,6 +113,7 @@ data class CatalogState(
     val results: List<Project>,
     val offset: Int,
     val busy: Boolean,
+    val searching: Boolean = false,
 )
 
 /** Where the player's game files live: `private` (app storage), `shared`
@@ -322,6 +323,7 @@ data class Snapshot(
                     },
                     offset = catalog.optInt("offset"),
                     busy = catalog.optBoolean("busy"),
+                    searching = catalog.optBoolean("searching", false),
                 ),
                 local = root.optJSONArray("local").list {
                     LocalItem(

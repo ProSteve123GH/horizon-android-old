@@ -11,11 +11,14 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -38,7 +41,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import dev.horizon.android.R
 
@@ -107,63 +109,86 @@ fun StorageAccessGate(onRecheck: () -> Unit) {
             Modifier.fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 28.dp, vertical = 32.dp),
+                .padding(horizontal = HorizonSpacing.lg, vertical = HorizonSpacing.xxl),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            HorizonMark(Modifier.size(72.dp))
-            Spacer(Modifier.height(20.dp))
-            Text(
-                stringResource(R.string.gate_title),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(
-                stringResource(R.string.gate_body),
-                style = MaterialTheme.typography.bodyLarge,
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.widthIn(max = 520.dp),
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                stringResource(R.string.gate_step),
-                style = MaterialTheme.typography.bodyMedium,
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.widthIn(max = 520.dp),
-            )
-            Spacer(Modifier.height(24.dp))
-            FilledTonalButton(onClick = {
-                if (Build.VERSION.SDK_INT >= 30) {
-                    error = !openAllFilesSettings(context)
-                } else {
-                    requestLegacy.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            // One hero card holds the whole gate: mark, what is needed, how to get it, the action.
+            Surface(
+                modifier = Modifier.widthIn(max = HorizonSizes.sheetMaxWidth).fillMaxWidth(),
+                shape = HorizonShapeTokens.hero,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) {
+                Column(
+                    Modifier.padding(HorizonSpacing.xl),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Surface(
+                        shape = HorizonShapeTokens.iconTile,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.size(HorizonSizes.heroAction),
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            HorizonMark(Modifier.size(HorizonSizes.iconTile))
+                        }
+                    }
+                    Spacer(Modifier.height(HorizonSpacing.xl))
+                    Text(
+                        stringResource(R.string.gate_title),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(HorizonSpacing.sm))
+                    Text(
+                        stringResource(R.string.gate_body),
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.widthIn(max = HorizonSizes.sheetMaxWidth),
+                    )
+                    Spacer(Modifier.height(HorizonSpacing.md))
+                    Text(
+                        stringResource(R.string.gate_step),
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.widthIn(max = HorizonSizes.sheetMaxWidth),
+                    )
+                    Spacer(Modifier.height(HorizonSpacing.xl))
+                    FilledTonalButton(
+                        onClick = {
+                            if (Build.VERSION.SDK_INT >= 30) {
+                                error = !openAllFilesSettings(context)
+                            } else {
+                                requestLegacy.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                            }
+                        },
+                        modifier = Modifier.heightIn(min = HorizonSizes.touch),
+                    ) {
+                        Text(stringResource(R.string.gate_button))
+                    }
+                    if (error) {
+                        Spacer(Modifier.height(HorizonSpacing.md))
+                        Text(
+                            stringResource(R.string.gate_error),
+                            style = MaterialTheme.typography.bodySmall,
+                            textAlign = TextAlign.Center,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        Spacer(Modifier.height(HorizonSpacing.sm))
+                        TextButton(onClick = { if (openAppSettings(context)) error = false }) {
+                            Text(stringResource(R.string.gate_open_app_settings))
+                        }
+                    }
+                    Spacer(Modifier.height(HorizonSpacing.lg))
+                    Text(
+                        stringResource(R.string.gate_status),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                 }
-            }) {
-                Text(stringResource(R.string.gate_button))
             }
-            if (error) {
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    stringResource(R.string.gate_error),
-                    style = MaterialTheme.typography.bodySmall,
-                    textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                Spacer(Modifier.height(8.dp))
-                TextButton(onClick = { if (openAppSettings(context)) error = false }) {
-                    Text(stringResource(R.string.gate_open_app_settings))
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-            Text(
-                stringResource(R.string.gate_status),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
         }
     }
 }

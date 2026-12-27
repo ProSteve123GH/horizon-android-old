@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
@@ -242,7 +241,7 @@ fun InstancesSheet(onDismiss: () -> Unit, onPlay: () -> Unit) {
                         shown.orEmpty(),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(vertical = 4.dp),
+                        modifier = Modifier.padding(vertical = HorizonSpacing.xs),
                     )
                 }
             }
@@ -251,8 +250,8 @@ fun InstancesSheet(onDismiss: () -> Unit, onPlay: () -> Unit) {
                 Row(
                     Modifier.fillMaxWidth()
                         .then(if (reduced) Modifier else Modifier.animateItem())
-                        .padding(bottom = if (columns == 2) 8.dp else 0.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(bottom = if (columns == 2) HorizonSpacing.sm else 0.dp),
+                    horizontalArrangement = Arrangement.spacedBy(HorizonSpacing.sm),
                 ) {
                     row.forEachIndexed { column, instance ->
                         val index = rowIndex * columns + column
@@ -260,9 +259,9 @@ fun InstancesSheet(onDismiss: () -> Unit, onPlay: () -> Unit) {
                             InstanceRow(
                                 instance = instance,
                                 shape = if (columns == 2) {
-                                    RoundedCornerShape(20.dp)
+                                    HorizonShapeTokens.panel
                                 } else {
-                                    connectedShape(index, current.profiles.size, outer = 24)
+                                    connectedShape(index, current.profiles.size, outer = 20)
                                 },
                                 onSelect = {
                                     if (!instance.active) {
@@ -389,18 +388,18 @@ private fun InstanceRow(
     HorizonListRow(
         leading = {
             Surface(
-                modifier = Modifier.size(40.dp),
+                modifier = Modifier.size(HorizonSizes.iconTile),
                 shape = if (instance.active) MaterialShapes.Cookie9Sided.toShape() else MaterialShapes.Circle.toShape(),
-                color = if (instance.active) colors.primary else colors.surfaceContainerHighest,
+                color = if (instance.active) colors.primaryContainer else colors.secondaryContainer,
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     if (instance.active) {
-                        Icon(Icons.Rounded.Check, null, tint = colors.onPrimary)
+                        Icon(Icons.Rounded.Check, null, tint = colors.onPrimaryContainer)
                     } else {
                         Text(
                             instance.name.firstOrNull()?.uppercase() ?: "?",
                             style = MaterialTheme.typography.titleMedium,
-                            color = colors.onSurfaceVariant,
+                            color = colors.onSecondaryContainer,
                         )
                     }
                 }
@@ -487,7 +486,7 @@ internal fun NameDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(HorizonSpacing.sm)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = {
